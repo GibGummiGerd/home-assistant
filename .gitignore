@@ -1,0 +1,24 @@
+# VS Code workspace files (local editor setup, not shared)
+*.code-workspace
+.vscode/
+
+# Home Assistant local/runtime files
+secrets.yaml
+.storage/
+*.db
+*.db-shm
+*.db-wal
+*.log
+home-assistant.log*
+home-assistant_v2.db*
+
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
