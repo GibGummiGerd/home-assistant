@@ -6,6 +6,10 @@ blueprint:
     The previous presets are stored in a dynamic scene when the schedule turns on.
     If no stored state is available (e.g. after a Home Assistant restart), the
     None (normal) preset is used as fallback.
+    Thermostats that are in the Away preset are left in Away and are not switched
+    to Sleep, because nobody is at home to benefit from the night preset.
+    Thermostats that are off, unavailable or unknown are not touched either.
+    Both behaviours can be changed with the options below.
     Requires the Sleep preset to be enabled in your Better Thermostat configuration.
   domain: automation
   source_url: https://github.com/KartoffelToby/better_thermostat/blob/master/blueprints/night_mode.yaml
@@ -26,11 +30,31 @@ blueprint:
             integration: better_thermostat
             domain: climate
 
+    switch_off_thermostats:
+      name: Also switch off thermostats
+      description: >-
+        When disabled, thermostats that are currently off are left untouched.
+        Unavailable and unknown thermostats are always skipped.
+      default: false
+      selector:
+        boolean:
+
+    switch_away_thermostats:
+      name: Also switch Away thermostats
+      description: >-
+        When disabled, thermostats in the Away preset keep Away during the night.
+        When enabled, they are switched to Sleep like all other thermostats.
+      default: false
+      selector:
+        boolean:
+
 mode: queued
 max_exceeded: silent
 
 variables:
   thermostat_target: !input thermostat_target
+  switch_off_thermostats: !input switch_off_thermostats
+  switch_away_thermostats: !input switch_away_thermostats
   # Resolve the target selector (entities, devices, areas, labels) into a flat
   # list of Better Thermostat climate entities.
   thermostat_entities: >-
@@ -78,6 +102,9 @@ action:
       # A thermostat that is already in "sleep" is restored to "none" so it
       # does not stay in sleep mode forever. The "state" value is a placeholder
       # that is not a valid HVAC mode, so only the preset is restored later.
+      # Thermostats in "away" are remembered but excluded from the sleep switch
+      # unless the option is enabled. Thermostats that are off are only switched
+      # when enabled; unavailable/unknown ones are always left untouched.
       - variables:
           saved_states: >-
             {% set ns = namespace(items=[]) %}
@@ -89,6 +116,18 @@ action:
               {% endif %}
             {% endfor %}
             {{ dict(ns.items) }}
+          sleep_entities: >-
+            {% set ns = namespace(ids=[]) %}
+            {% for entity_id in thermostat_entities %}
+              {% set is_away = (state_attr(entity_id, 'preset_mode') or '') | lower == 'away' %}
+              {% set state = states(entity_id) %}
+              {% if (switch_away_thermostats | bool or not is_away)
+                    and state not in ['unavailable', 'unknown']
+                    and (switch_off_thermostats | bool or state != 'off') %}
+                {% set ns.ids = ns.ids + [entity_id] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.ids }}
       - if:
           - condition: template
             value_template: "{{ saved_states | length > 0 }}"
@@ -97,10 +136,15 @@ action:
             data:
               scene_id: "{{ restore_scene_id }}"
               entities: "{{ saved_states }}"
-      - service: climate.set_preset_mode
-        data:
-          preset_mode: sleep
-        target: !input thermostat_target
+      - if:
+          - condition: template
+            value_template: "{{ sleep_entities | length > 0 }}"
+        then:
+          - service: climate.set_preset_mode
+            data:
+              preset_mode: sleep
+            target:
+              entity_id: "{{ sleep_entities }}"
     else:
       - if:
           - condition: template
