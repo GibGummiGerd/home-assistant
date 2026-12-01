@@ -1,18 +1,34 @@
 blueprint:
   name: Better Thermostat Night Mode Improved
   description: >
-    Set BT Thermostats to the Sleep preset when a Schedule event is active,
-    and restore the preset that was active before the schedule started when it ends.
-    The previous presets are stored in a dynamic scene when the schedule turns on.
-    If no stored state is available (e.g. after a Home Assistant restart), the
-    None (normal) preset is used as fallback.
-    Thermostats that are in the Away preset are left in Away and are not switched
-    to Sleep, because nobody is at home to benefit from the night preset.
-    Thermostats that are off, unavailable or unknown are not touched either.
-    Both behaviours can be changed with the options below.
-    Requires the Sleep preset to be enabled in your Better Thermostat configuration.
+    Switches Better Thermostat thermostats to the Sleep preset while the
+    schedule is active and applies a selectable preset at a selectable time in
+    the morning.
+
+    The preset for the next morning and the time it is applied are kept in two
+    helpers. Both are filled automatically when the night starts and can be
+    changed from a dashboard before the morning. This makes it possible to
+    override the restore, for example to switch from Away to Home for the next
+    day without waiting until the morning. A third, internal helper only tracks
+    whether the night mode is currently active.
+
+    The morning time is taken from the schedule's next event when Home
+    Assistant reports a usable value. For schedules that run past midnight
+    Home Assistant reports 00:00 as the next event; in that case the fallback
+    morning time configured below is used. The helper can always be changed
+    by hand afterwards.
+
+    Thermostats that are in the Away preset are left in Away during the night
+    unless the option below is enabled, because nobody is at home to benefit
+    from the night preset. Thermostats that are off, unavailable or unknown are
+    not touched unless the matching option is enabled. The preset chosen for
+    the morning is always applied to Away thermostats, so switching from Away
+    to Home works without enabling the Away option.
+
+    Requires the Sleep preset to be enabled in your Better Thermostat
+    configuration.
   domain: automation
-  source_url: https://github.com/KartoffelToby/better_thermostat/blob/master/blueprints/night_mode.yaml
+  source_url: https://github.com/GibGummiGerd/home-assistant/blob/main/Better-Thermostat-Night-Mode-Improved.yaml
   input:
     night_times_schedule:
       name: Schedule helper
@@ -30,6 +46,47 @@ blueprint:
             integration: better_thermostat
             domain: climate
 
+    morning_preset_helper:
+      name: Preset helper for the next morning
+      description: >-
+        An input_select helper. The automation writes the preset that is
+        active before the night into it and applies its value in the morning.
+        Add one option for every Better Thermostat preset you want to choose
+        from, for example: none, home, comfort, eco, away, boost, activity.
+      selector:
+        entity:
+          domain: input_select
+
+    morning_time_helper:
+      name: Morning time helper
+      description: >-
+        An input_datetime helper that contains only a time. The automation
+        writes the morning time into it and applies the preset at that time.
+      selector:
+        entity:
+          domain: input_datetime
+
+    night_active_helper:
+      name: Night mode active helper
+      description: >-
+        An input_boolean helper used internally. It is turned on when the night
+        starts and off when the morning preset is applied. It also survives a
+        Home Assistant restart. It does not need to be shown on a dashboard.
+      selector:
+        entity:
+          domain: input_boolean
+
+    fallback_morning_time:
+      name: Fallback morning time
+      description: >-
+        Set this to the end time of your night schedule. It is used when the
+        schedule does not report a usable end time. Home Assistant reports
+        00:00 for schedules that run past midnight, so this time is used
+        instead in that case.
+      default: "06:00:00"
+      selector:
+        time:
+
     switch_off_thermostats:
       name: Also switch off thermostats
       description: >-
@@ -42,8 +99,10 @@ blueprint:
     switch_away_thermostats:
       name: Also switch Away thermostats
       description: >-
-        When disabled, thermostats in the Away preset keep Away during the night.
-        When enabled, they are switched to Sleep like all other thermostats.
+        When disabled, thermostats in the Away preset keep Away during the
+        night. When enabled, they are switched to Sleep like all other
+        thermostats. The morning preset is applied to Away thermostats either
+        way.
       default: false
       selector:
         boolean:
@@ -53,6 +112,10 @@ max_exceeded: silent
 
 variables:
   thermostat_target: !input thermostat_target
+  morning_preset_helper: !input morning_preset_helper
+  morning_time_helper: !input morning_time_helper
+  night_active_helper: !input night_active_helper
+  fallback_morning_time: !input fallback_morning_time
   switch_off_thermostats: !input switch_off_thermostats
   switch_away_thermostats: !input switch_away_thermostats
   # Resolve the target selector (entities, devices, areas, labels) into a flat
@@ -79,86 +142,169 @@ variables:
        | select('match', 'climate\.')
        | select('in', integration_entities('better_thermostat'))
        | unique | list }}
-  restore_scene_id: "{{ this.entity_id.split('.')[1] }}_bt_night_mode_restore"
-  restore_scene_entity: "scene.{{ restore_scene_id }}"
 
 trigger:
   - platform: state
     entity_id: !input night_times_schedule
-    from: "on"
-    to: "off"
-  - platform: state
-    entity_id: !input night_times_schedule
     from: "off"
     to: "on"
+    id: night_start
+  - platform: time
+    at: !input morning_time_helper
+    id: morning
+
 condition: []
+
 action:
-  - if:
-      - condition: state
-        entity_id: !input night_times_schedule
-        state: "on"
-    then:
-      # Remember the preset of every thermostat before switching to sleep.
-      # A thermostat that is already in "sleep" is restored to "none" so it
-      # does not stay in sleep mode forever. The "state" value is a placeholder
-      # that is not a valid HVAC mode, so only the preset is restored later.
-      # Thermostats in "away" are remembered but excluded from the sleep switch
-      # unless the option is enabled. Thermostats that are off are only switched
-      # when enabled; unavailable/unknown ones are always left untouched.
-      - variables:
-          saved_states: >-
-            {% set ns = namespace(items=[]) %}
-            {% for entity_id in thermostat_entities %}
-              {% set preset = state_attr(entity_id, 'preset_mode') %}
-              {% if preset is not none %}
-                {% set preset = 'none' if preset == 'sleep' else preset %}
-                {% set ns.items = ns.items + [(entity_id, {'state': 'unknown', 'preset_mode': preset})] %}
-              {% endif %}
-            {% endfor %}
-            {{ dict(ns.items) }}
-          sleep_entities: >-
-            {% set ns = namespace(ids=[]) %}
-            {% for entity_id in thermostat_entities %}
-              {% set is_away = (state_attr(entity_id, 'preset_mode') or '') | lower == 'away' %}
-              {% set state = states(entity_id) %}
-              {% if (switch_away_thermostats | bool or not is_away)
-                    and state not in ['unavailable', 'unknown']
-                    and (switch_off_thermostats | bool or state != 'off') %}
-                {% set ns.ids = ns.ids + [entity_id] %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.ids }}
-      - if:
-          - condition: template
-            value_template: "{{ saved_states | length > 0 }}"
-        then:
-          - service: scene.create
-            data:
-              scene_id: "{{ restore_scene_id }}"
-              entities: "{{ saved_states }}"
-      - if:
-          - condition: template
-            value_template: "{{ sleep_entities | length > 0 }}"
-        then:
-          - service: climate.set_preset_mode
-            data:
-              preset_mode: sleep
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: night_start
+        sequence:
+          # Remember the preset of every thermostat before switching to sleep.
+          # A thermostat that is already in "sleep" is remembered as "none" so
+          # it does not stay in sleep mode forever. The most common preset is
+          # written to the helper, so the dashboard shows what the morning
+          # would restore. Thermostats in "away" are excluded from the sleep
+          # switch unless the option is enabled. Thermostats that are off are
+          # only switched when enabled; unavailable/unknown ones are always left
+          # untouched.
+          - variables:
+              night_preset: >-
+                {% set ns = namespace(presets=[]) %}
+                {% for entity_id in thermostat_entities %}
+                  {% set preset = state_attr(entity_id, 'preset_mode') %}
+                  {% if preset is not none %}
+                    {% set ns.presets = ns.presets + [('none' if preset == 'sleep' else preset)] %}
+                  {% endif %}
+                {% endfor %}
+                {% set counts = namespace(best=none, best_count=0) %}
+                {% for preset in ns.presets | unique %}
+                  {% set count = ns.presets | select('equalto', preset) | list | length %}
+                  {% if count > counts.best_count %}
+                    {% set counts.best = preset %}
+                    {% set counts.best_count = count %}
+                  {% endif %}
+                {% endfor %}
+                {{ counts.best }}
+              morning_time: >-
+                {% set next_event = state_attr(night_times_schedule, 'next_event') %}
+                {% if next_event is not none %}
+                  {% set next_time = as_datetime(next_event).strftime('%H:%M:%S') %}
+                  {{ next_time if next_time != '00:00:00' else fallback_morning_time }}
+                {% else %}
+                  {{ fallback_morning_time }}
+                {% endif %}
+              sleep_entities: >-
+                {% set ns = namespace(ids=[]) %}
+                {% for entity_id in thermostat_entities %}
+                  {% set is_away = (state_attr(entity_id, 'preset_mode') or '') | lower == 'away' %}
+                  {% set state = states(entity_id) %}
+                  {% if (switch_away_thermostats | bool or not is_away)
+                        and state not in ['unavailable', 'unknown']
+                        and (switch_off_thermostats | bool or state != 'off') %}
+                    {% set ns.ids = ns.ids + [entity_id] %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.ids }}
+              # A preset the user picked since the last morning must survive
+              # the automatic fill, so an override made during the day is not
+              # lost when the night starts.
+              preset_helper_is_override: >-
+                {% set options = state_attr(morning_preset_helper, 'options') or [] %}
+                {% set current = states(morning_preset_helper) %}
+                {% set last_morning = states[night_active_helper].last_updated %}
+                {% set last_selection = states[morning_preset_helper].last_updated %}
+                {% set selected_by_user = states[morning_preset_helper].context.user_id is not none %}
+                {{ selected_by_user
+                   and last_selection is not none
+                   and last_morning is not none
+                   and last_selection > last_morning
+                   and current in options }}
+              # The same for a morning time the user picked by hand.
+              time_helper_is_override: >-
+                {% set last_morning = states[night_active_helper].last_updated %}
+                {% set last_selection = states[morning_time_helper].last_updated %}
+                {% set selected_by_user = states[morning_time_helper].context.user_id is not none %}
+                {% set current = states(morning_time_helper) %}
+                {{ selected_by_user
+                   and current not in ['', 'unknown', 'unavailable', '00:00:00']
+                   and last_selection is not none
+                   and last_morning is not none
+                   and last_selection > last_morning }}
+          - service: input_boolean.turn_on
             target:
-              entity_id: "{{ sleep_entities }}"
-    else:
-      - if:
+              entity_id: "{{ night_active_helper }}"
+          - if:
+              - condition: template
+                value_template: "{{ not time_helper_is_override }}"
+            then:
+              - service: input_datetime.set_datetime
+                target:
+                  entity_id: "{{ morning_time_helper }}"
+                data:
+                  time: "{{ morning_time }}"
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ night_preset is not none
+                     and night_preset in (state_attr(morning_preset_helper, 'options') or [])
+                     and not preset_helper_is_override }}
+            then:
+              - service: input_select.select_option
+                target:
+                  entity_id: "{{ morning_preset_helper }}"
+                data:
+                  option: "{{ night_preset }}"
+          - if:
+              - condition: template
+                value_template: "{{ sleep_entities | length > 0 }}"
+            then:
+              - service: climate.set_preset_mode
+                data:
+                  preset_mode: sleep
+                target:
+                  entity_id: "{{ sleep_entities }}"
+
+      - conditions:
+          - condition: trigger
+            id: morning
           - condition: template
-            value_template: "{{ states[restore_scene_entity] is not none }}"
-        then:
-          - service: scene.turn_on
+            value_template: "{{ is_state(night_active_helper, 'on') }}"
+        sequence:
+          # Apply the preset that was chosen for the next morning. Away
+          # thermostats are included on purpose: this is how a house that was
+          # Away during the night becomes Home again in the morning. Only
+          # thermostats that offer the preset are touched, so an option that a
+          # thermostat does not support cannot cause a warning.
+          - variables:
+              morning_preset: >-
+                {% set preset = states(morning_preset_helper) %}
+                {{ preset if preset not in ['unknown', 'unavailable', ''] else 'none' }}
+          - variables:
+              morning_entities: >-
+                {% set preset = states(morning_preset_helper) %}
+                {% set preset = preset if preset not in ['unknown', 'unavailable', ''] else 'none' %}
+                {% set ns = namespace(ids=[]) %}
+                {% for entity_id in thermostat_entities %}
+                  {% set state = states(entity_id) %}
+                  {% if state not in ['unavailable', 'unknown']
+                        and (switch_off_thermostats | bool or state != 'off')
+                        and preset in (state_attr(entity_id, 'preset_modes') or []) %}
+                    {% set ns.ids = ns.ids + [entity_id] %}
+                  {% endif %}
+                {% endfor %}
+                {{ ns.ids }}
+          - if:
+              - condition: template
+                value_template: "{{ morning_entities | length > 0 }}"
+            then:
+              - service: climate.set_preset_mode
+                data:
+                  preset_mode: "{{ morning_preset }}"
+                target:
+                  entity_id: "{{ morning_entities }}"
+          - service: input_boolean.turn_off
             target:
-              entity_id: "{{ restore_scene_entity }}"
-          - service: scene.delete
-            continue_on_error: true
-            target:
-              entity_id: "{{ restore_scene_entity }}"
-        else:
-          - service: climate.set_preset_mode
-            data:
-              preset_mode: none
-            target: !input thermostat_target
+              entity_id: "{{ night_active_helper }}"
+    default: []
