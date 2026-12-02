@@ -130,7 +130,7 @@ cards:
         secondary_info: last-changed
 
   - type: button
-    name: Jetzt anwenden
+    name: Automatik jetzt ausführen
     icon: mdi:play-circle-outline
     tap_action:
       action: perform-action
@@ -163,10 +163,16 @@ Eingabe erhalten und wird direkt als aktiver Plan übernommen.
 
 Ohne Bestätigung bleibt der bisherige aktive Plan gültig.
 
-### Jetzt anwenden
+### Ausführen / Jetzt testen
 
-**Jetzt anwenden** übernimmt den Entwurf sofort auf die Thermostate und beendet
-den Nachtmodus – unabhängig von der eingestellten Uhrzeit.
+Ein manueller Lauf (**Ausführen** in der Automatisierung oder der Button
+„Automatik jetzt ausführen“) verhält sich wie der Schedule – genau wie in der
+ursprünglichen Blueprint:
+
+- Schedule **an** → das Nacht-Preset (`sleep`) wird angewendet.
+- Schedule **aus** → der aktive Morgen-Plan wird angewendet.
+
+Damit kannst du den Nachtmodus direkt testen, ohne auf die Uhrzeit zu warten.
 
 ### Am Morgen
 
@@ -175,7 +181,12 @@ den aktiven Plan zurückgesetzt.
 
 ## Testen und Diagnose
 
-- **Ausführen / Jetzt anwenden** testet die Entitäten sofort.
+- **Ausführen / Automatik jetzt ausführen** wendet je nach Schedule-Zustand
+  das Nacht-Preset oder den aktiven Morgen-Plan an.
+- **Nacht-Preset direkt testen:** Rufe dein Script
+  `preset_fur_alle_thermostate_setzen` mit `preset: sleep` auf. Wenn die
+  Thermostate dann auf `sleep` gehen, ist das Preset verfügbar und die
+  Label-Gruppe stimmt.
 - **Trace:** Einstellungen → Automatisierungen → deine Automatisierung →
   Traces. Unter „Changed variables“ siehst du `thermostat_entities`,
   `night_entities` und `draft_entities`.

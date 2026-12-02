@@ -12,8 +12,10 @@ blueprint:
     applied in the morning. Change the draft and press the confirm button to
     make it the active plan; until then the default stays active.
 
-    A manual run (the Run button or automation.trigger) applies the draft plan
-    immediately and ends the night mode, so it overrides the night preset.
+    A manual run (the Run button or automation.trigger) behaves like the
+    schedule: while the schedule is on it applies the night preset, and while
+    it is off it applies the active morning plan. This makes the night mode
+    easy to test from the automation editor.
 
     The night preset and the presets offered for the morning are chosen when
     the automation is created. The options of both preset helpers are kept in
@@ -270,13 +272,19 @@ variables:
     {{ (trigger.id == 'night_start' and is_state(night_active_helper, 'off'))
        or (trigger.id == 'catch_up'
            and is_state(night_times_schedule, 'on')
+           and is_state(night_active_helper, 'off'))
+       or (is_manual_run
+           and is_state(night_times_schedule, 'on')
            and is_state(night_active_helper, 'off')) }}
   run_night_reapply: >-
-    {{ trigger.id == 'night_start' and is_state(night_active_helper, 'on') }}
+    {{ (trigger.id == 'night_start' and is_state(night_active_helper, 'on'))
+       or (is_manual_run
+           and is_state(night_times_schedule, 'on')
+           and is_state(night_active_helper, 'on')) }}
   run_confirm: "{{ trigger.id == 'confirm' }}"
-  run_manual: "{{ is_manual_run }}"
   run_morning: >-
-    {{ trigger.id == 'morning' and is_state(night_active_helper, 'on') }}
+    {{ (trigger.id == 'morning' and is_state(night_active_helper, 'on'))
+       or (is_manual_run and is_state(night_times_schedule, 'off')) }}
 
 trigger:
   - platform: state
@@ -515,58 +523,7 @@ action:
                 {{ draft_preset }} um {{ draft_time }}.
                 {{ 'Wird sofort angewendet.' if confirm_due else 'Gilt für den nächsten Morgen.' }}
 
-      # 4. Manual run: apply the draft plan right now and end the night mode.
-      - conditions:
-          - condition: template
-            value_template: "{{ run_manual }}"
-        sequence:
-          - if:
-              - condition: template
-                value_template: >-
-                  {{ morning_presets | length > 0
-                     and (state_attr(active_preset_helper, 'options') or []) != morning_presets }}
-            then:
-              - service: input_select.set_options
-                target:
-                  entity_id: "{{ active_preset_helper }}"
-                data:
-                  options: "{{ morning_presets }}"
-          - if:
-              - condition: template
-                value_template: "{{ morning_presets | length > 0 }}"
-            then:
-              - service: input_select.select_option
-                target:
-                  entity_id: "{{ active_preset_helper }}"
-                data:
-                  option: "{{ draft_preset }}"
-          - if:
-              - condition: template
-                value_template: "{{ draft_time not in ['', 'unknown', 'unavailable', '00:00:00'] }}"
-            then:
-              - service: input_datetime.set_datetime
-                target:
-                  entity_id: "{{ active_time_helper }}"
-                data:
-                  time: "{{ draft_time }}"
-          - if:
-              - condition: template
-                value_template: "{{ draft_entities | length > 0 }}"
-            then:
-              - service: climate.set_preset_mode
-                data:
-                  preset_mode: "{{ draft_preset }}"
-                target:
-                  entity_id: "{{ draft_entities }}"
-          - service: input_boolean.turn_off
-            target:
-              entity_id: "{{ night_active_helper }}"
-          - service: persistent_notification.create
-            data:
-              title: Heizung – Plan sofort angewendet
-              message: "{{ draft_preset }} wurde jetzt auf die Thermostate gesetzt."
-
-      # 5. Morning: apply the active plan.
+      # 4. Morning: apply the active plan.
       - conditions:
           - condition: template
             value_template: "{{ run_morning }}"
