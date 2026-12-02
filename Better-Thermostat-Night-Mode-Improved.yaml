@@ -400,7 +400,7 @@ variables:
     {% set ns = namespace(presets=[]) %}
     {% for entity_id in thermostat_entities %}
       {% set preset = state_attr(entity_id, 'preset_mode') or 'none' %}
-      {% set ns.presets = ns.presets + [('none' if preset == night_preset else preset)] %}
+      {% set ns.presets = ns.presets + [('none' if (preset | lower) == (night_preset | lower) else preset)] %}
     {% endfor %}
     {% set counts = namespace(best=none, best_count=0) %}
     {% for preset in ns.presets | unique %}
