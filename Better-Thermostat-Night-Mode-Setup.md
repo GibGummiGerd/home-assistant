@@ -11,23 +11,40 @@ Nachtstart überschrieben zu werden, und wird beim Nachtende verbraucht.
 
 ## 1. Helfer
 
-| Helfer | Typ | Zweck |
+Alle Helfer werden über die Blueprint-Inputs ausgewählt; im Blueprint selbst
+steht kein fester Helfername. Die spitzen Klammern unten sind **Platzhalter**
+für deine Entity-IDs. Ersetze sie in Karte, Template-Sensor und Konfiguration
+durch die IDs, die du tatsächlich angelegt hast.
+
+| Platzhalter | Typ | Zweck |
 | --- | --- | --- |
-| `input_select.thermostate_auswahl_presets` | Dropdown | Morgen-Preset (sichtbar, editierbar) |
-| `input_datetime.thermostate_night_mode_overwrite_time` | Datum/Uhrzeit **nur Uhrzeit** | Morgen-Zeit (sichtbar, editierbar) |
-| `input_button.thermostate_plan_bestaetigen` | Button | Plan bestätigen (Override setzen) |
-| `input_boolean.thermostate_plan_override` | Schalter (intern) | Plan ist bestätigt |
-| `input_boolean.<dein_nachtmodus_schalter>` | Schalter (intern) | Nacht läuft |
-| `sensor.thermostat_aktueller_gemeinsamer_preset` | Template-Sensor | Aktueller Modus (Anzeige) |
+| `input_select.<morgen_preset>` | Dropdown | Morgen-Preset (sichtbar, editierbar) |
+| `input_datetime.<morgen_zeit>` | Datum/Uhrzeit **nur Uhrzeit** | Morgen-Zeit (sichtbar, editierbar) |
+| `input_button.<plan_bestaetigen>` | Button | Plan bestätigen (Override setzen) |
+| `input_boolean.<plan_override>` | Schalter (intern) | Plan ist bestätigt |
+| `input_boolean.<nacht_aktiv>` | Schalter (intern) | Nacht läuft |
+| `sensor.<aktueller_preset>` | Template-Sensor | Aktueller Modus (Anzeige) |
 
 Die beiden internen Schalter werden nur von der Automation geführt. Der
 Morgen-Plan wird direkt in den beiden sichtbaren Helfern bearbeitet.
 
+Weitere Platzhalter in Karte, Sensor und Diagnose:
+
+| Platzhalter | Bedeutung |
+| --- | --- |
+| `sensor.<morgen_plan>` | dein Template-Sensor für die Plan-Anzeige |
+| `automation.<nachtmodus>` | deine Nachtmodus-Automation (für die Buttons) |
+| `script.<dein_preset_script>` | dein Script zum Setzen eines Presets |
+
 ### Alternativ per YAML
+
+Das Beispiel legt die Helfer mit neutralen Objekt-IDs an. Die Objekt-IDs sind
+frei wählbar; die Entity-ID ergibt sich aus Domain und Objekt-ID (z. B.
+`input_select.morgen_preset`). Passe die Platzhalter unten entsprechend an.
 
 ```yaml
 input_select:
-  thermostate_auswahl_presets:
+  morgen_preset:
     name: Heizung – Morgen-Preset
     icon: mdi:weather-sunset
     options:
@@ -40,19 +57,19 @@ input_select:
       - activity
 
 input_datetime:
-  thermostate_night_mode_overwrite_time:
+  morgen_zeit:
     name: Heizung – Morgen-Zeit
     has_date: false
     has_time: true
     icon: mdi:clock-edit-outline
 
 input_button:
-  thermostate_plan_bestaetigen:
+  plan_bestaetigen:
     name: Heizung – Plan bestätigen
     icon: mdi:check
 
 input_boolean:
-  thermostate_plan_override:
+  plan_override:
     name: Heizung – Plan bestätigt
     icon: mdi:lock-check
 ```
@@ -68,12 +85,12 @@ input_boolean:
 - **Presets for the morning plan**: die Modi, die für den Morgen zur Auswahl
   stehen. Mindestens einen auswählen.
 - **Morning plan preset helper**:
-  `input_select.thermostate_auswahl_presets`
+  `input_select.<morgen_preset>`
 - **Morning plan time helper**:
-  `input_datetime.thermostate_night_mode_overwrite_time`
-- **Confirm plan button**: `input_button.thermostate_plan_bestaetigen`
-- **Plan override helper**: `input_boolean.thermostate_plan_override`
-- **Night mode active helper**: `input_boolean.<dein_nachtmodus_schalter>`
+  `input_datetime.<morgen_zeit>`
+- **Confirm plan button**: `input_button.<plan_bestaetigen>`
+- **Plan override helper**: `input_boolean.<plan_override>`
+- **Night mode active helper**: `input_boolean.<nacht_aktiv>`
 - **Fallback morning time**: die Endzeit deines Nacht-Schedules (beim Nutzer
   `09:00:00`).
 - **Also switch off/away thermostats**: wie unten beschrieben.
@@ -85,19 +102,24 @@ Die Optionsliste des Morgen-Preset-Helfers wird beim Nachtstart automatisch mit
 
 ### Template-Sensor
 
+Ersetze die Platzhalter durch deine Entity-IDs. Der Sensor heißt im Beispiel
+`Morgen-Plan`, seine Entity-ID ist damit `sensor.morgen_plan`; im Rest der Doku
+steht dafür der Platzhalter `sensor.<morgen_plan>`.
+
 ```yaml
 template:
   - sensor:
-      - name: "Heizung – Morgen-Plan"
-        unique_id: heizung_morgen_plan
+      - name: "Morgen-Plan"
+        unique_id: morgen_plan
         state: >-
-          {{ states('input_select.thermostate_auswahl_presets') }}
-          um {{ states('input_datetime.thermostate_night_mode_overwrite_time')[:5] }}
+          {% set preset = states('input_select.<morgen_preset>') %}
+          {% set zeit = states('input_datetime.<morgen_zeit>')[:5] %}
+          {{ preset }} um {{ zeit }}
         attributes:
-          preset: "{{ states('input_select.thermostate_auswahl_presets') }}"
-          zeit: "{{ states('input_datetime.thermostate_night_mode_overwrite_time')[:5] }}"
-          nacht_aktiv: "{{ is_state('input_boolean.dein_nachtmodus_schalter', 'on') }}"
-          override: "{{ is_state('input_boolean.thermostate_plan_override', 'on') }}"
+          preset: "{{ states('input_select.<morgen_preset>') }}"
+          zeit: "{{ states('input_datetime.<morgen_zeit>')[:5] }}"
+          nacht_aktiv: "{{ is_state('input_boolean.<nacht_aktiv>', 'on') }}"
+          override: "{{ is_state('input_boolean.<plan_override>', 'on') }}"
 ```
 
 ### Karte
@@ -107,12 +129,16 @@ type: vertical-stack
 cards:
   - type: markdown
     content: >-
-      **Nachtmodus:** {{ 'läuft' if is_state('input_boolean.dein_nachtmodus_schalter','on') else 'inaktiv' }}
-      · **Danach:** {{ states('sensor.heizung_morgen_plan') }}
-      {%- if is_state('input_boolean.thermostate_plan_override','on') %} · bestätigt{% endif %}
-      {%- if is_state('input_boolean.dein_nachtmodus_schalter','on') %}
-      {%- set start = states.input_boolean.dein_nachtmodus_schalter.last_changed %}
-      {%- set target = today_at(states('input_datetime.thermostate_night_mode_overwrite_time')) %}
+      {%- set night = 'input_boolean.<nacht_aktiv>' %}
+      {%- set override = 'input_boolean.<plan_override>' %}
+      {%- set plan_sensor = 'sensor.<morgen_plan>' %}
+      {%- set plan_time = 'input_datetime.<morgen_zeit>' %}
+      **Nachtmodus:** {{ 'läuft' if is_state(night,'on') else 'inaktiv' }}
+      · **Danach:** {{ states(plan_sensor) }}
+      {%- if is_state(override,'on') %} · bestätigt{% endif %}
+      {%- if is_state(night,'on') %}
+      {%- set start = states[night].last_changed %}
+      {%- set target = today_at(states(plan_time)) %}
       {%- set target = target if target > start else target + timedelta(days=1) %}
       {%- if now() >= target %}
       ⚠️ Zeit liegt in der Vergangenheit – bitte bestätigen.
@@ -120,18 +146,18 @@ cards:
       {%- endif %}
 
   - type: tile
-    entity: input_select.thermostate_auswahl_presets
+    entity: input_select.<morgen_preset>
     name: Morgen-Preset
     features:
       - type: select-options
 
   - type: entities
     entities:
-      - entity: input_datetime.thermostate_night_mode_overwrite_time
+      - entity: input_datetime.<morgen_zeit>
         name: Morgen-Zeit
-      - entity: input_button.thermostate_plan_bestaetigen
+      - entity: input_button.<plan_bestaetigen>
         name: Plan bestätigen
-      - entity: sensor.thermostat_aktueller_gemeinsamer_preset
+      - entity: sensor.<aktueller_preset>
         name: Aktuell
 
   - type: grid
@@ -145,7 +171,7 @@ cards:
           action: perform-action
           perform_action: automation.trigger
           target:
-            entity_id: automation.deine_automatisierung
+            entity_id: automation.<nachtmodus>
           data:
             variables:
               manual_action: start_night
@@ -156,11 +182,15 @@ cards:
           action: perform-action
           perform_action: automation.trigger
           target:
-            entity_id: automation.deine_automatisierung
+            entity_id: automation.<nachtmodus>
           data:
             variables:
               manual_action: end_night
 ```
+
+In den `entity:`-Feldern der Karten kannst du keine Jinja-Variablen verwenden;
+ersetze dort die Platzhalter direkt durch deine Entity-IDs. Im Markdown-Text
+sind die IDs als Jinja-Variablen gesetzt, damit sie nur an einer Stelle stehen.
 
 ## 4. Verhalten
 
@@ -261,26 +291,27 @@ aus und kennt die Variablen der Automatisierung nicht.
 
 ## 6. Migration vom alten Draft/Aktiv-Modell
 
-1. `input_boolean.thermostate_plan_override` anlegen.
+1. `input_boolean.<plan_override>` anlegen.
 2. Blueprint ersetzen und die Automation neu konfigurieren:
-   - **Morning plan preset helper** → `input_select.thermostate_auswahl_presets`
+   - **Morning plan preset helper** → `input_select.<morgen_preset>`
    - **Morning plan time helper** →
-     `input_datetime.thermostate_night_mode_overwrite_time`
-   - **Confirm plan button** → `input_button.thermostate_plan_bestaetigen`
-   - **Plan override helper** → `input_boolean.thermostate_plan_override`
-   - **Night mode active helper** → `input_boolean.<dein_nachtmodus_schalter>`
+     `input_datetime.<morgen_zeit>`
+   - **Confirm plan button** → `input_button.<plan_bestaetigen>`
+   - **Plan override helper** → `input_boolean.<plan_override>`
+   - **Night mode active helper** → `input_boolean.<nacht_aktiv>`
    - **Fallback morning time** → `09:00:00`
 3. Dashboard-Karte und Template-Sensor aus Abschnitt 3 übernehmen.
-4. Die alten Helfer `input_select.thermostate_aktiver_preset` und
-   `input_datetime.thermostate_aktive_zeit` löschen.
+4. Die bisherigen Entwurfs-Helfer bleiben bestehen und werden zu den
+   Morgen-Plan-Helfern. Die beiden bisherigen Aktiv-Helfer aus dem alten Modell
+   (aktiver Preset und aktive Zeit) löschen.
 
 Der sichtbare Plan ist danach die einzige Wahrheit. Es gibt keine versteckten
 zweiten Helfer mehr, die morgens etwas anderes anwenden könnten.
 
 ## 7. Testen und Diagnose
 
-- **Nacht-Preset direkt testen:** Rufe dein Script
-  `preset_fur_alle_thermostate_setzen` mit `preset: sleep` auf. Wenn die
+- **Nacht-Preset direkt testen:** Rufe dein Script zum Setzen des Presets
+  (z. B. `script.<dein_preset_script>`) mit `preset: sleep` auf. Wenn die
   Thermostate dann auf `sleep` gehen, ist das Preset verfügbar und die
   Label-Gruppe stimmt.
 - **Trace:** Einstellungen → Automatisierungen → deine Automatisierung →
@@ -305,8 +336,8 @@ zweiten Helfer mehr, die morgens etwas anderes anwenden könnten.
   Wenn `sleep` fehlt: Sleep in Better Thermostat aktivieren oder ein anderes
   **Night preset** wählen.
 
-- **Plan prüfen:** `input_select.thermostate_auswahl_presets` und
-  `input_datetime.thermostate_night_mode_overwrite_time` zeigen genau das, was
+- **Plan prüfen:** `input_select.<morgen_preset>` und
+  `input_datetime.<morgen_zeit>` zeigen genau das, was
   morgens angewendet wird.
 
 ## 8. Hinweise und Grenzen

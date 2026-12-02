@@ -177,6 +177,8 @@ mode: queued
 max_exceeded: silent
 
 variables:
+  # Helper entity IDs are never hardcoded: every helper is supplied through the
+  # blueprint inputs above.
   night_times_schedule: !input night_times_schedule
   thermostat_target: !input thermostat_target
   night_preset: !input night_preset
