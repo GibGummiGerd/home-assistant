@@ -165,14 +165,18 @@ Ohne Bestätigung bleibt der bisherige aktive Plan gültig.
 
 ### Ausführen / Jetzt testen
 
-Ein manueller Lauf (**Ausführen** in der Automatisierung oder der Button
-„Automatik jetzt ausführen“) verhält sich wie der Schedule – genau wie in der
-ursprünglichen Blueprint:
+Ein manueller Lauf (**Ausführen** oben rechts in der Automatisierung oder der
+Button „Automatik jetzt ausführen“) wendet **immer das Nacht-Preset** an –
+unabhängig vom Schedule-Zustand. Der Morgen-Plan wird nur vom eigenen
+Zeit-Trigger und vom Bestätigen-Button angewendet.
 
-- Schedule **an** → das Nacht-Preset (`sleep`) wird angewendet.
-- Schedule **aus** → der aktive Morgen-Plan wird angewendet.
+Wichtig: Nutze den **Ausführen-Button der ganzen Automatisierung**, nicht
+„Aktion ausführen“ an einer einzelnen Aktion. Letzteres führt nur diesen Schritt
+aus und kennt die Variablen der Automatisierung nicht.
 
-Damit kannst du den Nachtmodus direkt testen, ohne auf die Uhrzeit zu warten.
+Nach einem manuellen Lauf erscheint eine Benachrichtigung mit der Anzahl der
+Thermostate und dem gesetzten Preset. Steht dort `0 Thermostate`, liegt es an
+der Entitäten-/Label-Auswahl oder am Preset.
 
 ### Am Morgen
 

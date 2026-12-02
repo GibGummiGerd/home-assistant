@@ -12,10 +12,9 @@ blueprint:
     applied in the morning. Change the draft and press the confirm button to
     make it the active plan; until then the default stays active.
 
-    A manual run (the Run button or automation.trigger) behaves like the
-    schedule: while the schedule is on it applies the night preset, and while
-    it is off it applies the active morning plan. This makes the night mode
-    easy to test from the automation editor.
+    A manual run (the top-level Run button or automation.trigger) always
+    applies the night preset, so the night mode can be tested at any time. The
+    morning plan is applied by its own time trigger and by the confirm button.
 
     The night preset and the presets offered for the morning are chosen when
     the automation is created. The options of both preset helpers are kept in
@@ -273,18 +272,12 @@ variables:
        or (trigger.id == 'catch_up'
            and is_state(night_times_schedule, 'on')
            and is_state(night_active_helper, 'off'))
-       or (is_manual_run
-           and is_state(night_times_schedule, 'on')
-           and is_state(night_active_helper, 'off')) }}
+       or (is_manual_run and is_state(night_active_helper, 'off')) }}
   run_night_reapply: >-
     {{ (trigger.id == 'night_start' and is_state(night_active_helper, 'on'))
-       or (is_manual_run
-           and is_state(night_times_schedule, 'on')
-           and is_state(night_active_helper, 'on')) }}
+       or (is_manual_run and is_state(night_active_helper, 'on')) }}
   run_confirm: "{{ trigger.id == 'confirm' }}"
-  run_morning: >-
-    {{ (trigger.id == 'morning' and is_state(night_active_helper, 'on'))
-       or (is_manual_run and is_state(night_times_schedule, 'off')) }}
+  run_morning: "{{ trigger.id == 'morning' and is_state(night_active_helper, 'on') }}"
 
 trigger:
   - platform: state
@@ -442,6 +435,17 @@ action:
                   preset_mode: "{{ night_preset }}"
                 target:
                   entity_id: "{{ night_entities }}"
+          # Visible feedback for manual test runs.
+          - if:
+              - condition: template
+                value_template: "{{ is_manual_run }}"
+            then:
+              - service: persistent_notification.create
+                data:
+                  title: Heizung – Nachtmodus
+                  message: >-
+                    Manueller Lauf: {{ night_entities | length }} Thermostat(e)
+                    auf {{ night_preset }}. Schedule: {{ states(night_times_schedule) }}.
 
       # 2. A second schedule block during the same night: only re-apply the
       #    night preset, never touch the plan.
@@ -458,6 +462,16 @@ action:
                   preset_mode: "{{ night_preset }}"
                 target:
                   entity_id: "{{ night_entities }}"
+          - if:
+              - condition: template
+                value_template: "{{ is_manual_run }}"
+            then:
+              - service: persistent_notification.create
+                data:
+                  title: Heizung – Nachtmodus
+                  message: >-
+                    Manueller Lauf: {{ night_entities | length }} Thermostat(e)
+                    auf {{ night_preset }} erneut gesetzt.
 
       # 3. Confirm the draft plan. If its time has already passed during this
       #    night, apply it immediately.
