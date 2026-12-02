@@ -1,53 +1,35 @@
 # Better Thermostat Night Mode – Einrichtung
 
-Diese Blueprint schaltet die Thermostate nachts auf ein wählbares Nacht-Preset
-(standardmäßig `sleep`) und merkt sich einen **Plan für den Morgen**:
+Die Blueprint schaltet die Thermostate nachts auf ein wählbares Nacht-Preset
+(standardmäßig `sleep`) und merkt sich einen **Morgen-Plan**. Der Plan besteht
+aus **Morgen-Preset** und **Morgen-Zeit** und ist auf dem Dashboard sichtbar und
+änderbar. Er ist die einzige Wahrheit: Was dort steht, wird morgens angewendet.
+Es gibt keine getrennten Entwurfs- und Aktiv-Helfer mehr.
 
-- **Entwurf** (`input_select` + `input_datetime`): was du auf dem Dashboard
-  siehst und änderst.
-- **Aktiv** (`input_select` + `input_datetime`): was die Automatik tatsächlich
-  am Morgen anwendet.
-- **Bestätigen** (`input_button`): übernimmt den Entwurf in den aktiven Plan.
-
-Beim Start des Nachtmodus werden Entwurf und aktiver Plan automatisch mit dem
-Standard gefüllt: dem Preset, das vor der Nacht aktiv war, und der Endzeit des
-Schedules. Ohne dein Zutun wird also genau das angewendet, was angezeigt wird.
-Änderst du den Entwurf, gilt weiterhin der aktive Plan – bis du bestätigst.
+Ein **Override** (bestätigter Plan) schützt den Plan davor, beim nächsten
+Nachtstart überschrieben zu werden, und wird beim Nachtende verbraucht.
 
 ## 1. Helfer
 
 | Helfer | Typ | Zweck |
 | --- | --- | --- |
-| `input_select.thermostate_auswahl_presets` | Dropdown | Entwurf: Preset für den Morgen |
-| `input_datetime.thermostate_night_mode_overwrite_time` | Datum/Uhrzeit **nur Uhrzeit** | Entwurf: Uhrzeit für den Morgen |
-| `input_select.thermostate_aktiver_preset` | Dropdown | Aktiv: wird morgens angewendet |
-| `input_datetime.thermostate_aktive_zeit` | Datum/Uhrzeit **nur Uhrzeit** | Aktiv: Uhrzeit, zu der angewendet wird |
-| `input_button.thermostate_plan_bestaetigen` | Button | Übernimmt den Entwurf |
-| `input_boolean.<dein_nachtmodus_schalter>` | Schalter (intern) | Nachtmodus läuft |
+| `input_select.thermostate_auswahl_presets` | Dropdown | Morgen-Preset (sichtbar, editierbar) |
+| `input_datetime.thermostate_night_mode_overwrite_time` | Datum/Uhrzeit **nur Uhrzeit** | Morgen-Zeit (sichtbar, editierbar) |
+| `input_button.thermostate_plan_bestaetigen` | Button | Plan bestätigen (Override setzen) |
+| `input_boolean.thermostate_plan_override` | Schalter (intern) | Plan ist bestätigt |
+| `input_boolean.<dein_nachtmodus_schalter>` | Schalter (intern) | Nacht läuft |
 | `sensor.thermostat_aktueller_gemeinsamer_preset` | Template-Sensor | Aktueller Modus (Anzeige) |
 
-Die beiden „aktiven“ Helfer und der interne Schalter müssen nicht bearbeitet
-werden. Der aktive Plan wird auf dem Dashboard nur angezeigt.
+Die beiden internen Schalter werden nur von der Automation geführt. Der
+Morgen-Plan wird direkt in den beiden sichtbaren Helfern bearbeitet.
 
 ### Alternativ per YAML
 
 ```yaml
 input_select:
   thermostate_auswahl_presets:
-    name: Heizung – Modus ändern
+    name: Heizung – Morgen-Preset
     icon: mdi:weather-sunset
-    options:
-      - none
-      - home
-      - comfort
-      - eco
-      - away
-      - boost
-      - activity
-
-  thermostate_aktiver_preset:
-    name: Heizung – aktiver Modus
-    icon: mdi:weather-sunset-up
     options:
       - none
       - home
@@ -59,141 +41,241 @@ input_select:
 
 input_datetime:
   thermostate_night_mode_overwrite_time:
-    name: Heizung – Zeit ändern
+    name: Heizung – Morgen-Zeit
     has_date: false
     has_time: true
     icon: mdi:clock-edit-outline
 
-  thermostate_aktive_zeit:
-    name: Heizung – aktive Zeit
-    has_date: false
-    has_time: true
-    icon: mdi:clock-check-outline
-
 input_button:
   thermostate_plan_bestaetigen:
-    name: Heizung – Plan übernehmen
+    name: Heizung – Plan bestätigen
     icon: mdi:check
+
+input_boolean:
+  thermostate_plan_override:
+    name: Heizung – Plan bestätigt
+    icon: mdi:lock-check
 ```
 
 ## 2. Blueprint einrichten
 
-- **Thermostats**: Entitäten, Geräte, Bereiche oder ein **Label**. Für dein
-  Setup: „Label“ wählen und dieselbe Gruppe wie in deinem Script/Sensor
+- **Schedule helper**: dein Nacht-Schedule.
+- **Thermostats**: Entitäten, Geräte, Bereiche, Etagen oder ein **Label**. Für
+  dein Setup: „Label“ wählen und dieselbe Gruppe wie in deinem Script/Sensor
   auswählen.
 - **Night preset**: der Modus für die Nacht (Standard `sleep`). Thermostate,
   die ihn nicht anbieten, werden übersprungen.
 - **Presets for the morning plan**: die Modi, die für den Morgen zur Auswahl
   stehen. Mindestens einen auswählen.
-- **Draft preset helper**: `input_select.thermostate_auswahl_presets`
-- **Draft time helper**: `input_datetime.thermostate_night_mode_overwrite_time`
-- **Active preset helper**: `input_select.thermostate_aktiver_preset`
-- **Active time helper**: `input_datetime.thermostate_aktive_zeit`
+- **Morning plan preset helper**:
+  `input_select.thermostate_auswahl_presets`
+- **Morning plan time helper**:
+  `input_datetime.thermostate_night_mode_overwrite_time`
 - **Confirm plan button**: `input_button.thermostate_plan_bestaetigen`
+- **Plan override helper**: `input_boolean.thermostate_plan_override`
 - **Night mode active helper**: `input_boolean.<dein_nachtmodus_schalter>`
-- **Fallback morning time**: die Endzeit deines Nacht-Schedules (z. B.
-  `06:00:00`).
-- **Also switch off/away thermostats**: wie bisher.
+- **Fallback morning time**: die Endzeit deines Nacht-Schedules (beim Nutzer
+  `09:00:00`).
+- **Also switch off/away thermostats**: wie unten beschrieben.
 
-## 3. Dashboard-Karte
+Die Optionsliste des Morgen-Preset-Helfers wird beim Nachtstart automatisch mit
+**Presets for the morning plan** synchronisiert.
 
-Der aktive Plan wird nur angezeigt. Geändert wird der Entwurf, danach
-„Plan übernehmen“.
+## 3. Dashboard
+
+### Template-Sensor
+
+```yaml
+template:
+  - sensor:
+      - name: "Heizung – Morgen-Plan"
+        unique_id: heizung_morgen_plan
+        state: >-
+          {{ states('input_select.thermostate_auswahl_presets') }}
+          um {{ states('input_datetime.thermostate_night_mode_overwrite_time')[:5] }}
+        attributes:
+          preset: "{{ states('input_select.thermostate_auswahl_presets') }}"
+          zeit: "{{ states('input_datetime.thermostate_night_mode_overwrite_time')[:5] }}"
+          nacht_aktiv: "{{ is_state('input_boolean.dein_nachtmodus_schalter', 'on') }}"
+          override: "{{ is_state('input_boolean.thermostate_plan_override', 'on') }}"
+```
+
+### Karte
 
 ```yaml
 type: vertical-stack
 cards:
   - type: markdown
     content: >-
-      **Plan für morgen:** {{ states('input_select.thermostate_aktiver_preset') }}
-      um {{ states('input_datetime.thermostate_aktive_zeit') }}
+      **Nachtmodus:** {{ 'läuft' if is_state('input_boolean.dein_nachtmodus_schalter','on') else 'inaktiv' }}
+      · **Danach:** {{ states('sensor.heizung_morgen_plan') }}
+      {%- if is_state('input_boolean.thermostate_plan_override','on') %} · bestätigt{% endif %}
+      {%- if is_state('input_boolean.dein_nachtmodus_schalter','on') %}
+      {%- set start = states.input_boolean.dein_nachtmodus_schalter.last_changed %}
+      {%- set target = today_at(states('input_datetime.thermostate_night_mode_overwrite_time')) %}
+      {%- set target = target if target > start else target + timedelta(days=1) %}
+      {%- if now() >= target %}
+      ⚠️ Zeit liegt in der Vergangenheit – bitte bestätigen.
+      {%- endif %}
+      {%- endif %}
 
   - type: tile
     entity: input_select.thermostate_auswahl_presets
-    name: Modus ändern
-    icon: mdi:weather-sunset
-    vertical: false
+    name: Morgen-Preset
     features:
       - type: select-options
-    features_position: inline
 
   - type: entities
     entities:
       - entity: input_datetime.thermostate_night_mode_overwrite_time
-        name: Zeit ändern
+        name: Morgen-Zeit
       - entity: input_button.thermostate_plan_bestaetigen
-        name: Plan übernehmen
+        name: Plan bestätigen
       - entity: sensor.thermostat_aktueller_gemeinsamer_preset
         name: Aktuell
-      - entity: input_boolean.dein_nachtmodus_schalter
-        name: Nachtmodus läuft
-        secondary_info: last-changed
 
-  - type: button
-    name: Automatik jetzt ausführen
-    icon: mdi:play-circle-outline
-    tap_action:
-      action: perform-action
-      perform_action: automation.trigger
-      target:
-        entity_id: automation.deine_automatisierung
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: button
+        name: Nacht jetzt starten
+        icon: mdi:play-circle-outline
+        tap_action:
+          action: perform-action
+          perform_action: automation.trigger
+          target:
+            entity_id: automation.deine_automatisierung
+          data:
+            variables:
+              manual_action: start_night
+      - type: button
+        name: Nacht jetzt beenden
+        icon: mdi:stop-circle-outline
+        tap_action:
+          action: perform-action
+          perform_action: automation.trigger
+          target:
+            entity_id: automation.deine_automatisierung
+          data:
+            variables:
+              manual_action: end_night
 ```
 
-## Verhalten
+## 4. Verhalten
 
-### Beim Start des Nachtmodus
+### Nachtstart
 
-1. Entwurf und aktiver Plan werden auf den Standard gesetzt:
-   - Preset: der häufigste Modus vor der Nacht (`sleep` wird zu `none`).
-   - Zeit: Endzeit des Schedules, sonst die Fallback-Zeit.
-2. Die Thermostate werden auf das Nacht-Preset geschaltet.
-3. Der interne Schalter wird eingeschaltet.
+Ausgelöst durch den Schedule (`off → on`) oder einen manuellen Lauf bei
+inaktiver Nacht.
 
-Hast du Entwurf oder Zeit vor dem Nachtstart schon geändert, bleibt deine
-Eingabe erhalten und wird direkt als aktiver Plan übernommen.
+1. **Default-Preset** ermitteln: häufigstes `preset_mode` aller Thermostate;
+   `sleep` wird zu `none` (Vorher-Zustand unbekannt).
+2. **Default-Zeit** ermitteln: Ende des laufenden Schedules. Ist der Wert
+   `00:00` oder liefert der Schedule kein verwertbares Ende, wird die
+   **Fallback morning time** verwendet. Ist der Schedule aus, gilt ebenfalls der
+   Fallback (sein nächstes Event ist der nächste Start, nicht das Ende).
+3. Ist der **Override aus**: Morgen-Preset = Default-Preset (validiert gegen die
+   erlaubten Presets), Morgen-Zeit = Default-Zeit. Ist der **Override an**:
+   Plan unverändert lassen, nur das Preset validieren.
+4. Nacht aktiv einschalten.
+5. Nacht-Preset auf alle geeigneten Thermostate setzen. `away`-Thermostate
+   bleiben unangetastet, solange „Also switch Away thermostats“ aus ist.
+6. Benachrichtigung mit Plan, Anzahl und übersprungenen Gründen.
 
-### Ändern und bestätigen
+### Nachtende
 
-1. Im Entwurf Modus und/oder Zeit ändern.
-2. **Plan übernehmen** drücken.
-3. Der aktive Plan wird übernommen:
-   - Liegt die Zeit noch vor dir, wird der Plan am Morgen angewendet.
-   - Ist die Zeit heute schon vorbei, wird das Preset **sofort** angewendet und
-     der Nachtmodus beendet.
+Ausgelöst durch die **Morgen-Zeit**, den Button „Nacht jetzt beenden“ oder einen
+Catch-up mit überfälliger Zeit. Der Schedule-Ausgang beendet die Nacht nicht.
 
-Ohne Bestätigung bleibt der bisherige aktive Plan gültig.
+1. Plan-Preset validieren.
+2. Zielmenge:
+   - **Override an** → alle geeigneten Thermostate, `away` eingeschlossen.
+   - **Override aus** → nur Thermostate, die **noch** im Nacht-Preset stehen.
+3. Preset anwenden.
+4. Nacht aktiv aus, Override aus (verbraucht).
+5. Benachrichtigung mit Anzahl und übersprungenen Thermostaten.
 
-### Ausführen / Jetzt testen
+### Bestätigen
 
-Ein manueller Lauf (**Ausführen** oben rechts in der Automatisierung oder der
-Button „Automatik jetzt ausführen“) wendet **immer das Nacht-Preset** an –
-unabhängig vom Schedule-Zustand. Der Morgen-Plan wird nur vom eigenen
-Zeit-Trigger und vom Bestätigen-Button angewendet.
+1. Preset validieren (ungültig → erster erlaubter Wert).
+2. Override einschalten.
+3. Prüfen, ob die Morgen-Zeit nach dem Nachtstart bereits erreicht ist.
+4. Wenn die Nacht aktiv **und** die Zeit fällig ist: Plan sofort auf alle
+   geeigneten Thermostate anwenden, Nacht beenden, Override verbrauchen.
+5. Sonst: Plan gespeichert; er gilt für die nächste Nacht.
+
+Eine geänderte Morgen-Zeit wird **nicht** automatisch angewendet. Der
+Time-Trigger rendert bei einer Änderung zwar neu, würde aber erst am nächsten
+Tag feuern. Deshalb zeigt die Karte einen Warnhinweis, solange die Zeit in der
+Vergangenheit liegt und die Nacht läuft. Bestätigen wendet sie dann sofort an.
+
+### Manueller Lauf
+
+Über den **Ausführen**-Button der ganzen Automatisierung oder
+`automation.trigger`, optional mit `variables.manual_action`:
+
+| `manual_action` | Verhalten |
+| --- | --- |
+| `start_night` oder leer | Nacht inaktiv → vollständiger Nachtstart; Nacht aktiv → nur Nacht-Preset erneut anwenden, Plan unberührt |
+| `end_night` | Plan anwenden (Override-Regel) und Nacht beenden |
+| `confirm` | wie der Bestätigen-Button |
 
 Wichtig: Nutze den **Ausführen-Button der ganzen Automatisierung**, nicht
 „Aktion ausführen“ an einer einzelnen Aktion. Letzteres führt nur diesen Schritt
 aus und kennt die Variablen der Automatisierung nicht.
 
-Nach einem manuellen Lauf erscheint eine Benachrichtigung mit der Anzahl der
-Thermostate und dem gesetzten Preset. Steht dort `0 Thermostate`, liegt es an
-der Entitäten-/Label-Auswahl oder am Preset.
+### Catch-up (HA-Start / Automation-Reload)
 
-### Am Morgen
+- Nacht aktiv + Morgen-Zeit fällig → Nacht beenden (verpasste Zeit nachholen).
+- Nacht aktiv + nicht fällig → Nacht-Preset erneut anwenden.
+- Nacht inaktiv → nichts. Ein Reload nach einem frühen Nachtende startet die
+  Nacht nicht wieder. Dafür gibt es den Button „Nacht jetzt starten“.
 
-Zur aktiven Zeit wird der aktive Modus angewendet. Danach wird der Entwurf auf
-den aktiven Plan zurückgesetzt.
+## 5. Testfälle
 
-## Testen und Diagnose
+| # | Szenario | Erwartung |
+| --- | --- | --- |
+| 1 | Abends `away`, Nachtstart 00:00 | Keine Thermostate auf `sleep`; Plan = `away`; morgens wird **nichts** überschrieben |
+| 2 | Abends `home`, Nachtstart 00:00 | Alle auf `sleep`; morgens `home` |
+| 3 | 02:00 heim, manuell `home` | Bleibt `home`; morgens kein Away-Reset |
+| 4 | 02:00 heim, Plan auf `home` + bestätigen | Plan `home`; morgens `home` auf alle geeigneten (Override) |
+| 5 | 07:00 Zeit 09:00 → 08:00 + bestätigen | Anwendung um 08:00 |
+| 6 | 08:30 Zeit → 08:00 + bestätigen | Sofort angewendet, Nacht beendet |
+| 7 | Manueller Lauf 22:00 (Schedule aus) | Voller Nachtstart, Ende morgen 09:00 |
+| 8 | Manueller Lauf 02:00 (Nacht läuft) | Nur Nacht-Preset erneut, Plan unverändert |
+| 9 | HA-Neustart 03:00 | Nacht-Preset erneut, Plan unverändert |
+| 10 | HA-Neustart 08:30, Zeit 08:00 | Nacht wird beendet, Plan angewendet |
+| 11 | HA-Neustart 08:30 nach frühem Nachtende | Kein Neustart der Nacht |
+| 12 | Schedule mit zwei Blöcken | Zweiter `on`-Trigger nur Nacht-Preset erneut |
 
-- **Ausführen / Automatik jetzt ausführen** wendet je nach Schedule-Zustand
-  das Nacht-Preset oder den aktiven Morgen-Plan an.
+## 6. Migration vom alten Draft/Aktiv-Modell
+
+1. `input_boolean.thermostate_plan_override` anlegen.
+2. Blueprint ersetzen und die Automation neu konfigurieren:
+   - **Morning plan preset helper** → `input_select.thermostate_auswahl_presets`
+   - **Morning plan time helper** →
+     `input_datetime.thermostate_night_mode_overwrite_time`
+   - **Confirm plan button** → `input_button.thermostate_plan_bestaetigen`
+   - **Plan override helper** → `input_boolean.thermostate_plan_override`
+   - **Night mode active helper** → `input_boolean.<dein_nachtmodus_schalter>`
+   - **Fallback morning time** → `09:00:00`
+3. Dashboard-Karte und Template-Sensor aus Abschnitt 3 übernehmen.
+4. Die alten Helfer `input_select.thermostate_aktiver_preset` und
+   `input_datetime.thermostate_aktive_zeit` löschen.
+
+Der sichtbare Plan ist danach die einzige Wahrheit. Es gibt keine versteckten
+zweiten Helfer mehr, die morgens etwas anderes anwenden könnten.
+
+## 7. Testen und Diagnose
+
 - **Nacht-Preset direkt testen:** Rufe dein Script
   `preset_fur_alle_thermostate_setzen` mit `preset: sleep` auf. Wenn die
   Thermostate dann auf `sleep` gehen, ist das Preset verfügbar und die
   Label-Gruppe stimmt.
 - **Trace:** Einstellungen → Automatisierungen → deine Automatisierung →
   Traces. Unter „Changed variables“ siehst du `thermostat_entities`,
-  `night_entities` und `draft_entities`.
+  `night_entities`, `morning_entities` und `override_entities`.
 - **Label prüfen:**
 
   ```jinja
@@ -213,18 +295,26 @@ den aktiven Plan zurückgesetzt.
   Wenn `sleep` fehlt: Sleep in Better Thermostat aktivieren oder ein anderes
   **Night preset** wählen.
 
-- **Nachholen:** Wird die Automatisierung gespeichert oder HA neu gestartet,
-  während der Schedule schon an ist, wird der Nachtmodus nachgeholt.
+- **Plan prüfen:** `input_select.thermostate_auswahl_presets` und
+  `input_datetime.thermostate_night_mode_overwrite_time` zeigen genau das, was
+  morgens angewendet wird.
 
-## Hinweise und Grenzen
+## 8. Hinweise und Grenzen
 
 - **Uhrzeit-Helfer müssen „nur Uhrzeit“ sein.**
 - **Schedules über Mitternacht:** Home Assistant meldet oft `00:00` statt der
-  echten Endzeit; dann greift die Fallback-Uhrzeit.
+  echten Endzeit; dann greift die Fallback-Uhrzeit. Der Fallback muss das echte
+  Schedule-Ende sein.
+- **Nur die Morgen-Zeit beendet die Nacht.** Endet der Schedule früher, läuft
+  die Nacht trotzdem bis zur Morgen-Zeit.
 - **Presets werden gefiltert:** Nur Modi, die ein Thermostat in `preset_modes`
   anbietet, werden gesetzt.
-- **Mehrere Thermostate teilen sich einen Modus.**
-- **Label als Ziel:** Entitäten mit Label, Entitäten von Geräten mit Label und
-  Entitäten in Bereichen mit Label.
+- **Away bleibt away:** Ohne Override fasst der Morgen-Apply nur Thermostate an,
+  die noch im Nacht-Preset stehen. Manuell auf `home` gebrachte Thermostate
+  bleiben `home`.
+- **Ein bestätigter Plan überlebt den nächsten Nachtstart** und wird beim
+  Nachtende verbraucht.
+- **Kein automatisches Nachführen** bei Ankunft während der Nacht (noch keine
+  Presence-Automatik).
 - **Neustart:** Der interne Schalter und die Helfer werden wiederhergestellt.
-- **Erste Nacht:** Entwurf und aktiver Plan werden automatisch gefüllt.
+  Eine inaktive Nacht wird nach einem Neustart nicht automatisch gestartet.

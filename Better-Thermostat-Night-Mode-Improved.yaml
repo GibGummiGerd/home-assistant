@@ -2,33 +2,32 @@ blueprint:
   name: Better Thermostat Night Mode Improved
   description: >
     Sets Better Thermostat thermostats to a configurable night preset while the
-    schedule is active. For the next morning it keeps a plan (preset and time)
-    in two pairs of helpers: a draft pair that you edit, and an active pair that
-    the automation actually applies.
+    night schedule is active. It keeps one visible morning plan (preset and
+    time) in two helpers. That plan is the only truth: whatever the dashboard
+    shows is what is applied in the morning.
 
-    When the night starts, the draft and the active plan are both filled with
-    the default: the preset that was active before the night and the end time
-    of the schedule. The active plan is what the dashboard shows and what is
-    applied in the morning. Change the draft and press the confirm button to
-    make it the active plan; until then the default stays active.
+    On the first night start the plan is filled with the preset that was active
+    before the night (a thermostat already in the night preset counts as
+    "none") and with the end of the schedule, falling back to the configured
+    fallback time when the schedule does not report a usable end. Editing the
+    helpers changes the plan directly. Press the confirm button to protect the
+    plan from being overwritten by the next night start and, if the time has
+    already passed during the running night, to apply it immediately.
 
-    A manual run (the top-level Run button or automation.trigger) always
-    applies the night preset, so the night mode can be tested at any time. The
-    morning plan is applied by its own time trigger and by the confirm button.
+    A night start does not touch thermostats that are away unless that option is
+    enabled. In the morning only thermostats that are still in the night preset
+    receive the plan, so a thermostat that was brought home during the night
+    keeps its preset. A confirmed plan (override) is applied to all suitable
+    thermostats, away included, and is consumed when the night ends.
 
     The night preset and the presets offered for the morning are chosen when
-    the automation is created. The options of both preset helpers are kept in
-    sync with the morning preset list. Thermostats that do not offer a preset
-    are skipped instead of receiving a preset they cannot handle.
+    the automation is created. The options of the plan preset helper are kept
+    in sync with the morning preset list. Thermostats that do not offer a
+    preset are skipped instead of receiving a preset they cannot handle.
 
-    The morning time is taken from the schedule's next event when Home
-    Assistant reports a usable value. For schedules that run past midnight
-    Home Assistant reports 00:00 as the next event; in that case the fallback
-    morning time configured below is used.
-
-    The thermostat target accepts entities, devices, areas and labels. A label
-    is expanded to entities carrying the label directly, entities of labeled
-    devices and entities in labeled areas.
+    The thermostat target accepts entities, devices, areas, floors and labels.
+    A label is expanded to entities carrying the label directly, entities of
+    labeled devices and entities in labeled areas.
   domain: automation
   source_url: https://github.com/GibGummiGerd/home-assistant/blob/main/Better-Thermostat-Night-Mode-Improved.yaml
   input:
@@ -41,8 +40,8 @@ blueprint:
     thermostat_target:
       name: Thermostats
       description: >-
-        The thermostats to control. You can select entities, devices, areas or
-        a label. To use the same group as your script, choose Label here.
+        The thermostats to control. You can select entities, devices, areas,
+        floors or a label. To use the same group as your script, choose Label.
       selector:
         target:
           device:
@@ -54,8 +53,8 @@ blueprint:
     night_preset:
       name: Night preset
       description: >-
-        Preset that is applied when the schedule turns on. Thermostats that do
-        not offer this preset are skipped.
+        Preset that is applied when the night starts. Thermostats that do not
+        offer this preset are skipped.
       default: sleep
       selector:
         select:
@@ -72,9 +71,9 @@ blueprint:
     morning_presets:
       name: Presets for the morning plan
       description: >-
-        Presets that can be chosen for the next morning. The options of both
-        preset helpers are kept in sync with this list. Thermostats that do
-        not offer the chosen preset are skipped.
+        Presets that can be chosen for the morning. The options of the plan
+        preset helper are kept in sync with this list. Thermostats that do not
+        offer the chosen preset are skipped.
       default:
         - none
         - home
@@ -96,39 +95,20 @@ blueprint:
             - activity
             - sleep
 
-    morning_preset_helper:
-      name: Draft preset helper
+    plan_preset_helper:
+      name: Morning plan preset helper
       description: >-
-        An input_select helper that you edit on the dashboard. Press the
-        confirm button to copy it into the active plan.
+        An input_select helper that holds the morning preset. It is visible and
+        editable on the dashboard and is the only source for the plan.
       selector:
         entity:
           domain: input_select
 
-    morning_time_helper:
-      name: Draft time helper
+    plan_time_helper:
+      name: Morning plan time helper
       description: >-
-        An input_datetime helper (time only) that you edit on the dashboard.
-        Press the confirm button to copy it into the active plan.
-      selector:
-        entity:
-          domain: input_datetime
-
-    active_preset_helper:
-      name: Active preset helper
-      description: >-
-        An input_select helper with the same options. It holds the plan that
-        will actually be applied in the morning. The dashboard shows it
-        read-only.
-      selector:
-        entity:
-          domain: input_select
-
-    active_time_helper:
-      name: Active time helper
-      description: >-
-        An input_datetime helper (time only). It holds the time at which the
-        active preset is applied in the morning.
+        An input_datetime helper (time only) that holds the morning time. It is
+        visible and editable on the dashboard and ends the night.
       selector:
         entity:
           domain: input_datetime
@@ -136,18 +116,28 @@ blueprint:
     confirm_button:
       name: Confirm plan button
       description: >-
-        An input_button helper. Pressing it copies the draft plan into the
-        active plan. If the active time has already passed during the night,
-        the preset is applied immediately.
+        An input_button helper. Pressing it protects the current plan from being
+        overwritten by the next night start. If the plan time has already passed
+        during the running night, the plan is applied immediately and the night
+        ends.
       selector:
         entity:
           domain: input_button
+
+    override_helper:
+      name: Plan override helper
+      description: >-
+        An input_boolean helper used internally. It marks the plan as confirmed
+        and is turned off again when the night ends.
+      selector:
+        entity:
+          domain: input_boolean
 
     night_active_helper:
       name: Night mode active helper
       description: >-
         An input_boolean helper used internally. It is turned on when the night
-        starts and off when the plan is applied.
+        starts and off when the night ends.
       selector:
         entity:
           domain: input_boolean
@@ -175,10 +165,10 @@ blueprint:
     switch_away_thermostats:
       name: Also switch Away thermostats
       description: >-
-        When disabled, thermostats in the Away preset keep Away during the
-        night. When enabled, they are switched to the night preset like all
-        other thermostats. The morning preset is applied to Away thermostats
-        either way.
+        When disabled, thermostats in the Away preset are left untouched at
+        night and keep Away. When enabled, they receive the night preset like
+        all other thermostats. A confirmed morning plan is applied to Away
+        thermostats either way.
       default: false
       selector:
         boolean:
@@ -187,24 +177,55 @@ mode: queued
 max_exceeded: silent
 
 variables:
+  night_times_schedule: !input night_times_schedule
   thermostat_target: !input thermostat_target
   night_preset: !input night_preset
   morning_presets: !input morning_presets
-  morning_preset_helper: !input morning_preset_helper
-  morning_time_helper: !input morning_time_helper
-  active_preset_helper: !input active_preset_helper
-  active_time_helper: !input active_time_helper
+  plan_preset_helper: !input plan_preset_helper
+  plan_time_helper: !input plan_time_helper
   confirm_button: !input confirm_button
+  override_helper: !input override_helper
   night_active_helper: !input night_active_helper
   fallback_morning_time: !input fallback_morning_time
   switch_off_thermostats: !input switch_off_thermostats
   switch_away_thermostats: !input switch_away_thermostats
-  # Resolve the target selector (entities, devices, areas, labels) into a flat
-  # list of Better Thermostat climate entities.
+  # Variables passed through automation.trigger. Renamed so the declaration
+  # cannot collide with the value the caller supplies.
+  requested_action: "{{ manual_action | default('') }}"
+  # A manual run has no trigger platform.
+  is_manual_run: "{{ (trigger.platform if trigger is defined else none) is none }}"
+  night_is_active: "{{ is_state(night_active_helper, 'on') }}"
+  # The visible plan, validated against the configured preset list.
+  plan_preset: >-
+    {% set preset = states(plan_preset_helper) %}
+    {{ preset if preset in morning_presets else (morning_presets[0] if morning_presets else 'none') }}
+  plan_time: "{{ states(plan_time_helper) }}"
+  # The first plan time after the current night start is due. After a Home
+  # Assistant restart the helper reports the boot time as last_changed, not the
+  # night start, so the catch-up falls back to the clock: before the evening the
+  # plan belongs to today, from the evening on to the next morning.
+  plan_due: >-
+    {% if plan_time in ['', 'unknown', 'unavailable'] %}
+      {{ false }}
+    {% elif trigger.id == 'catch_up' and trigger.platform == 'homeassistant' %}
+      {% set boot = now() %}
+      {% if boot.hour >= 18 and is_state(night_times_schedule, 'on') %}
+        {{ false }}
+      {% else %}
+        {{ boot >= today_at(plan_time) }}
+      {% endif %}
+    {% else %}
+      {% set start = states[night_active_helper].last_changed %}
+      {% set target = today_at(plan_time) %}
+      {% set target = target if target > start else target + timedelta(days=1) %}
+      {{ now() >= target }}
+    {% endif %}
+  # Resolve the target selector (entities, devices, areas, floors, labels) into
+  # a flat list of Better Thermostat climate entities.
   thermostat_entities: >-
     {% set ns = namespace(ids=[]) %}
     {% set target = thermostat_target if thermostat_target is mapping else {} %}
-    {% for key in ['entity_id', 'device_id', 'area_id', 'label_id'] %}
+    {% for key in ['entity_id', 'device_id', 'area_id', 'floor_id', 'label_id'] %}
       {% set values = target.get(key, []) %}
       {% set values = [values] if values is string else (values or []) %}
       {% for value in values %}
@@ -214,6 +235,8 @@ variables:
           {% set ns.ids = ns.ids + device_entities(value) %}
         {% elif key == 'area_id' %}
           {% set ns.ids = ns.ids + area_entities(value) %}
+        {% elif key == 'floor_id' %}
+          {% set ns.ids = ns.ids + floor_entities(value) %}
         {% elif key == 'label_id' %}
           {% set ns.ids = ns.ids + label_entities(value) %}
           {% for device_id in label_devices(value) %}
@@ -229,11 +252,11 @@ variables:
        | select('match', 'climate\.')
        | select('in', integration_entities('better_thermostat'))
        | unique | list }}
-  # Thermostats that should receive the night preset.
+  # Night start: all suitable thermostats except away (unless enabled).
   night_entities: >-
     {% set ns = namespace(ids=[]) %}
     {% for entity_id in thermostat_entities %}
-      {% set is_away = (state_attr(entity_id, 'preset_mode') or '') | lower == 'away' %}
+      {% set is_away = ((state_attr(entity_id, 'preset_mode') or '') | lower) == 'away' %}
       {% set state = states(entity_id) %}
       {% if (switch_away_thermostats | bool or not is_away)
             and state not in ['unavailable', 'unknown']
@@ -243,41 +266,139 @@ variables:
       {% endif %}
     {% endfor %}
     {{ ns.ids }}
-  # The draft plan, validated against the configured preset list.
-  draft_preset: >-
-    {% set preset = states(morning_preset_helper) %}
-    {% if preset not in morning_presets %}
-      {% set preset = morning_presets[0] if morning_presets | length > 0 else 'none' %}
-    {% endif %}
-    {{ preset }}
-  draft_time: "{{ states(morning_time_helper) }}"
-  draft_entities: >-
+  # Morning without a confirmed plan: only thermostats that are still in the
+  # night preset. Away and home thermostats keep whatever they have now.
+  morning_entities: >-
+    {% set ns = namespace(ids=[]) %}
+    {% for entity_id in thermostat_entities %}
+      {% set state = states(entity_id) %}
+      {% set in_night_preset = ((state_attr(entity_id, 'preset_mode') or '') | lower) == (night_preset | lower) %}
+      {% if in_night_preset
+            and state not in ['unavailable', 'unknown']
+            and (switch_off_thermostats | bool or state != 'off')
+            and plan_preset in (state_attr(entity_id, 'preset_modes') or []) %}
+        {% set ns.ids = ns.ids + [entity_id] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.ids }}
+  # Morning with a confirmed plan: all suitable thermostats, away included.
+  override_entities: >-
     {% set ns = namespace(ids=[]) %}
     {% for entity_id in thermostat_entities %}
       {% set state = states(entity_id) %}
       {% if state not in ['unavailable', 'unknown']
             and (switch_off_thermostats | bool or state != 'off')
-            and draft_preset in morning_presets
-            and draft_preset in (state_attr(entity_id, 'preset_modes') or []) %}
+            and plan_preset in (state_attr(entity_id, 'preset_modes') or []) %}
         {% set ns.ids = ns.ids + [entity_id] %}
       {% endif %}
     {% endfor %}
     {{ ns.ids }}
-  # A manual run has no trigger id or a platform of None.
-  is_manual_run: >-
-    {% set platform = trigger.platform if trigger is defined else none %}
-    {{ trigger.id is not defined or platform is none }}
-  run_night_full: >-
-    {{ (trigger.id == 'night_start' and is_state(night_active_helper, 'off'))
-       or (trigger.id == 'catch_up'
-           and is_state(night_times_schedule, 'on')
-           and is_state(night_active_helper, 'off'))
-       or (is_manual_run and is_state(night_active_helper, 'off')) }}
-  run_night_reapply: >-
-    {{ (trigger.id == 'night_start' and is_state(night_active_helper, 'on'))
-       or (is_manual_run and is_state(night_active_helper, 'on')) }}
-  run_confirm: "{{ trigger.id == 'confirm' }}"
-  run_morning: "{{ trigger.id == 'morning' and is_state(night_active_helper, 'on') }}"
+  # Human readable skip reasons for the notifications.
+  night_skipped: >-
+    {% set ns = namespace(away=0, off=0, unavailable=0, preset=0) %}
+    {% for entity_id in thermostat_entities %}
+      {% set state = states(entity_id) %}
+      {% set is_away = ((state_attr(entity_id, 'preset_mode') or '') | lower) == 'away' %}
+      {% if state in ['unavailable', 'unknown'] %}
+        {% set ns.unavailable = ns.unavailable + 1 %}
+      {% elif not (switch_off_thermostats | bool) and state == 'off' %}
+        {% set ns.off = ns.off + 1 %}
+      {% elif not (switch_away_thermostats | bool) and is_away %}
+        {% set ns.away = ns.away + 1 %}
+      {% elif night_preset not in (state_attr(entity_id, 'preset_modes') or []) %}
+        {% set ns.preset = ns.preset + 1 %}
+      {% endif %}
+    {% endfor %}
+    {% set reasons = [] %}
+    {% if ns.away %}{% set reasons = reasons + [ns.away ~ ' away'] %}{% endif %}
+    {% if ns.off %}{% set reasons = reasons + [ns.off ~ ' off'] %}{% endif %}
+    {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
+    {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Nacht-Preset'] %}{% endif %}
+    {{ reasons | join(', ') }}
+  morning_skipped: >-
+    {% set ns = namespace(night=0, off=0, unavailable=0, preset=0) %}
+    {% for entity_id in thermostat_entities %}
+      {% set state = states(entity_id) %}
+      {% set in_night_preset = ((state_attr(entity_id, 'preset_mode') or '') | lower) == (night_preset | lower) %}
+      {% if state in ['unavailable', 'unknown'] %}
+        {% set ns.unavailable = ns.unavailable + 1 %}
+      {% elif not (switch_off_thermostats | bool) and state == 'off' %}
+        {% set ns.off = ns.off + 1 %}
+      {% elif not in_night_preset %}
+        {% set ns.night = ns.night + 1 %}
+      {% elif plan_preset not in (state_attr(entity_id, 'preset_modes') or []) %}
+        {% set ns.preset = ns.preset + 1 %}
+      {% endif %}
+    {% endfor %}
+    {% set reasons = [] %}
+    {% if ns.night %}{% set reasons = reasons + [ns.night ~ ' nicht im Nacht-Preset'] %}{% endif %}
+    {% if ns.off %}{% set reasons = reasons + [ns.off ~ ' off'] %}{% endif %}
+    {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
+    {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Plan-Preset'] %}{% endif %}
+    {{ reasons | join(', ') }}
+  override_skipped: >-
+    {% set ns = namespace(off=0, unavailable=0, preset=0) %}
+    {% for entity_id in thermostat_entities %}
+      {% set state = states(entity_id) %}
+      {% if state in ['unavailable', 'unknown'] %}
+        {% set ns.unavailable = ns.unavailable + 1 %}
+      {% elif not (switch_off_thermostats | bool) and state == 'off' %}
+        {% set ns.off = ns.off + 1 %}
+      {% elif plan_preset not in (state_attr(entity_id, 'preset_modes') or []) %}
+        {% set ns.preset = ns.preset + 1 %}
+      {% endif %}
+    {% endfor %}
+    {% set reasons = [] %}
+    {% if ns.off %}{% set reasons = reasons + [ns.off ~ ' off'] %}{% endif %}
+    {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
+    {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Plan-Preset'] %}{% endif %}
+    {{ reasons | join(', ') }}
+  # Default plan for a new night: the most common preset before the night.
+  # Sleep is remembered as "none" because the previous state is unknown.
+  pre_night_preset: >-
+    {% set ns = namespace(presets=[]) %}
+    {% for entity_id in thermostat_entities %}
+      {% set preset = state_attr(entity_id, 'preset_mode') %}
+      {% if preset is not none %}
+        {% set ns.presets = ns.presets + [('none' if preset == night_preset else preset)] %}
+      {% endif %}
+    {% endfor %}
+    {% set counts = namespace(best=none, best_count=0) %}
+    {% for preset in ns.presets | unique %}
+      {% set count = ns.presets | select('equalto', preset) | list | length %}
+      {% if count > counts.best_count %}
+        {% set counts.best = preset %}
+        {% set counts.best_count = count %}
+      {% endif %}
+    {% endfor %}
+    {{ counts.best }}
+  # Default time for a new night: the end of the running schedule. When the
+  # schedule is off its next event is the next start, not the end, so the
+  # fallback is used. 00:00 is Home Assistant's value for schedules that run
+  # past midnight.
+  schedule_end_time: >-
+    {% set next_event = state_attr(night_times_schedule, 'next_event') %}
+    {% if is_state(night_times_schedule, 'on') and next_event is not none %}
+      {% set next_time = as_datetime(next_event).strftime('%H:%M:%S') %}
+      {{ next_time if next_time not in ['00:00:00', ''] else fallback_morning_time }}
+    {% else %}
+      {{ fallback_morning_time }}
+    {% endif %}
+  # Run modes. Start and end are mutually exclusive; confirm is independent.
+  start_night_full: >-
+    {{ (trigger.id == 'night_start' and not night_is_active)
+       or (is_manual_run and requested_action in ['', 'start_night'] and not night_is_active) }}
+  end_night_now: >-
+    {{ (trigger.id == 'plan_time' and night_is_active and plan_due)
+       or (trigger.id == 'catch_up' and night_is_active and plan_due)
+       or (is_manual_run and requested_action == 'end_night' and night_is_active) }}
+  run_confirm: >-
+    {{ trigger.id == 'confirm'
+       or (is_manual_run and requested_action == 'confirm') }}
+  reapply_night: >-
+    {{ (trigger.id == 'night_start' and night_is_active)
+       or (trigger.id == 'catch_up' and night_is_active and not plan_due)
+       or (is_manual_run and requested_action in ['', 'start_night'] and night_is_active) }}
 
 trigger:
   - platform: state
@@ -285,13 +406,12 @@ trigger:
     to: "on"
     id: night_start
   - platform: time
-    at: !input active_time_helper
-    id: morning
+    at: !input plan_time_helper
+    id: plan_time
   - platform: state
     entity_id: !input confirm_button
     id: confirm
-  # Catch up when the automation is loaded while the schedule is already on,
-  # for example after creating or editing the automation in the evening.
+  # Catch up on Home Assistant start and after an automation reload.
   - platform: homeassistant
     event: start
     id: catch_up
@@ -303,101 +423,33 @@ condition: []
 
 action:
   - choose:
-      # 1. New night: fill draft and active plan with the default, then apply
-      #    the night preset.
+      # 1. Night start with an inactive night: fill the plan (unless it was
+      #    confirmed), turn the night on and apply the night preset.
       - conditions:
           - condition: template
-            value_template: "{{ run_night_full }}"
+            value_template: "{{ start_night_full }}"
         sequence:
-          # Capture whether the user changed the draft since the last morning
-          # before writing to it.
-          - variables:
-              preset_changed_by_user: >-
-                {% set last_morning = states[night_active_helper].last_updated %}
-                {% set last_selection = states[morning_preset_helper].last_updated %}
-                {% set selected_by_user = states[morning_preset_helper].context.user_id is not none %}
-                {{ selected_by_user
-                   and last_selection is not none
-                   and last_morning is not none
-                   and last_selection > last_morning }}
-              time_changed_by_user: >-
-                {% set last_morning = states[night_active_helper].last_updated %}
-                {% set last_selection = states[morning_time_helper].last_updated %}
-                {% set selected_by_user = states[morning_time_helper].context.user_id is not none %}
-                {% set current = states(morning_time_helper) %}
-                {{ selected_by_user
-                   and current not in ['', 'unknown', 'unavailable', '00:00:00']
-                   and last_selection is not none
-                   and last_morning is not none
-                   and last_selection > last_morning }}
-          # Keep the options of both preset helpers in sync.
           - if:
               - condition: template
                 value_template: >-
                   {{ morning_presets | length > 0
-                     and (state_attr(morning_preset_helper, 'options') or []) != morning_presets }}
+                     and (state_attr(plan_preset_helper, 'options') or []) != morning_presets }}
             then:
               - service: input_select.set_options
                 target:
-                  entity_id: "{{ morning_preset_helper }}"
+                  entity_id: "{{ plan_preset_helper }}"
                 data:
                   options: "{{ morning_presets }}"
-          - if:
-              - condition: template
-                value_template: >-
-                  {{ morning_presets | length > 0
-                     and (state_attr(active_preset_helper, 'options') or []) != morning_presets }}
-            then:
-              - service: input_select.set_options
-                target:
-                  entity_id: "{{ active_preset_helper }}"
-                data:
-                  options: "{{ morning_presets }}"
-          # Default preset: the most common preset before the night. A
-          # thermostat already in the night preset is remembered as "none".
-          # Default time: the schedule end, or the fallback.
           - variables:
-              current_preset: >-
-                {% set ns = namespace(presets=[]) %}
-                {% for entity_id in thermostat_entities %}
-                  {% set preset = state_attr(entity_id, 'preset_mode') %}
-                  {% if preset is not none %}
-                    {% set ns.presets = ns.presets + [('none' if preset == night_preset else preset)] %}
-                  {% endif %}
-                {% endfor %}
-                {% set counts = namespace(best=none, best_count=0) %}
-                {% for preset in ns.presets | unique %}
-                  {% set count = ns.presets | select('equalto', preset) | list | length %}
-                  {% if count > counts.best_count %}
-                    {% set counts.best = preset %}
-                    {% set counts.best_count = count %}
-                  {% endif %}
-                {% endfor %}
-                {{ counts.best }}
-              morning_time: >-
-                {% set next_event = state_attr(night_times_schedule, 'next_event') %}
-                {% if next_event is not none %}
-                  {% set next_time = as_datetime(next_event).strftime('%H:%M:%S') %}
-                  {{ next_time if next_time != '00:00:00' else fallback_morning_time }}
+              start_plan_preset: >-
+                {% if is_state(override_helper, 'on') %}
+                  {{ plan_preset }}
+                {% elif pre_night_preset is not none and pre_night_preset in morning_presets %}
+                  {{ pre_night_preset }}
+                {% elif morning_presets | length > 0 %}
+                  {{ morning_presets[0] }}
                 {% else %}
-                  {{ fallback_morning_time }}
-                {% endif %}
-              final_preset: >-
-                {% set current = states(morning_preset_helper) %}
-                {% if preset_changed_by_user and current in morning_presets %}
-                  {{ current }}
-                {% elif current_preset is not none and current_preset in morning_presets %}
-                  {{ current_preset }}
-                {% else %}
-                  {{ morning_presets[0] if morning_presets | length > 0 else 'none' }}
-                {% endif %}
-              final_time: >-
-                {% set current = states(morning_time_helper) %}
-                {% if time_changed_by_user
-                      and current not in ['', 'unknown', 'unavailable', '00:00:00'] %}
-                  {{ current }}
-                {% else %}
-                  {{ morning_time }}
+                  none
                 {% endif %}
           - if:
               - condition: template
@@ -405,24 +457,18 @@ action:
             then:
               - service: input_select.select_option
                 target:
-                  entity_id: "{{ morning_preset_helper }}"
+                  entity_id: "{{ plan_preset_helper }}"
                 data:
-                  option: "{{ final_preset }}"
-              - service: input_select.select_option
+                  option: "{{ start_plan_preset }}"
+          - if:
+              - condition: template
+                value_template: "{{ is_state(override_helper, 'off') }}"
+            then:
+              - service: input_datetime.set_datetime
                 target:
-                  entity_id: "{{ active_preset_helper }}"
+                  entity_id: "{{ plan_time_helper }}"
                 data:
-                  option: "{{ final_preset }}"
-          - service: input_datetime.set_datetime
-            target:
-              entity_id: "{{ morning_time_helper }}"
-            data:
-              time: "{{ final_time }}"
-          - service: input_datetime.set_datetime
-            target:
-              entity_id: "{{ active_time_helper }}"
-            data:
-              time: "{{ final_time }}"
+                  time: "{{ schedule_end_time }}"
           - service: input_boolean.turn_on
             target:
               entity_id: "{{ night_active_helper }}"
@@ -435,23 +481,138 @@ action:
                   preset_mode: "{{ night_preset }}"
                 target:
                   entity_id: "{{ night_entities }}"
-          # Visible feedback for manual test runs.
-          - if:
-              - condition: template
-                value_template: "{{ is_manual_run }}"
-            then:
-              - service: persistent_notification.create
-                data:
-                  title: Heizung – Nachtmodus
-                  message: >-
-                    Manueller Lauf: {{ night_entities | length }} Thermostat(e)
-                    auf {{ night_preset }}. Schedule: {{ states(night_times_schedule) }}.
+          - service: persistent_notification.create
+            data:
+              notification_id: heizung_nachtmodus
+              title: Heizung – Nachtmodus
+              message: >-
+                Nacht gestartet. Plan für morgen: {{ states(plan_preset_helper) }}
+                um {{ states(plan_time_helper) }}.
+                {% if night_entities | length > 0 %}
+                  {{ night_entities | length }} Thermostat(e) auf {{ night_preset }}.
+                {% elif thermostat_entities | length == 0 %}
+                  Ziel löste keine Thermostate auf.
+                {% else %}
+                  Keine Thermostate auf {{ night_preset }} gesetzt.
+                  Übersprungen: {{ night_skipped }}.
+                {% endif %}
+                {% if is_state(override_helper, 'on') %}Bestätigter Plan bleibt erhalten.{% endif %}
 
-      # 2. A second schedule block during the same night: only re-apply the
-      #    night preset, never touch the plan.
+      # 2. Night end: apply the plan, then consume the night and the override.
       - conditions:
           - condition: template
-            value_template: "{{ run_night_reapply }}"
+            value_template: "{{ end_night_now }}"
+        sequence:
+          - variables:
+              used_override: "{{ is_state(override_helper, 'on') }}"
+              end_entities: "{{ override_entities if used_override else morning_entities }}"
+              end_skipped: "{{ override_skipped if used_override else morning_skipped }}"
+          - if:
+              - condition: template
+                value_template: "{{ end_entities | length > 0 }}"
+            then:
+              - service: climate.set_preset_mode
+                data:
+                  preset_mode: "{{ plan_preset }}"
+                target:
+                  entity_id: "{{ end_entities }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ night_active_helper }}"
+          - service: input_boolean.turn_off
+            target:
+              entity_id: "{{ override_helper }}"
+          - service: persistent_notification.create
+            data:
+              notification_id: heizung_nachtmodus
+              title: Heizung – Nachtmodus
+              message: >-
+                Nacht beendet. Plan {{ plan_preset }} um {{ plan_time }} angewendet.
+                {% if end_entities | length > 0 %}
+                  {{ end_entities | length }} Thermostat(e) gesetzt.
+                {% elif thermostat_entities | length == 0 %}
+                  Ziel löste keine Thermostate auf.
+                {% else %}
+                  Keine Thermostate gesetzt. Übersprungen: {{ end_skipped }}.
+                {% endif %}
+                {% if used_override %}Bestätigter Plan (Override).{% endif %}
+
+      # 3. Confirm the visible plan. If the night is active and the plan time
+      #    has already passed, apply it immediately and end the night.
+      - conditions:
+          - condition: template
+            value_template: "{{ run_confirm }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ morning_presets | length > 0
+                     and (state_attr(plan_preset_helper, 'options') or []) != morning_presets }}
+            then:
+              - service: input_select.set_options
+                target:
+                  entity_id: "{{ plan_preset_helper }}"
+                data:
+                  options: "{{ morning_presets }}"
+          - if:
+              - condition: template
+                value_template: "{{ morning_presets | length > 0 and states(plan_preset_helper) != plan_preset }}"
+            then:
+              - service: input_select.select_option
+                target:
+                  entity_id: "{{ plan_preset_helper }}"
+                data:
+                  option: "{{ plan_preset }}"
+          - service: input_boolean.turn_on
+            target:
+              entity_id: "{{ override_helper }}"
+          - if:
+              - condition: template
+                value_template: "{{ night_is_active and plan_due }}"
+            then:
+              - if:
+                  - condition: template
+                    value_template: "{{ override_entities | length > 0 }}"
+                then:
+                  - service: climate.set_preset_mode
+                    data:
+                      preset_mode: "{{ plan_preset }}"
+                    target:
+                      entity_id: "{{ override_entities }}"
+              - service: input_boolean.turn_off
+                target:
+                  entity_id: "{{ night_active_helper }}"
+              - service: input_boolean.turn_off
+                target:
+                  entity_id: "{{ override_helper }}"
+              - service: persistent_notification.create
+                data:
+                  notification_id: heizung_nachtmodus
+                  title: Heizung – Plan bestätigt
+                  message: >-
+                    Plan {{ plan_preset }} sofort angewendet, Nacht beendet.
+                    {% if override_entities | length > 0 %}
+                      {{ override_entities | length }} Thermostat(e) gesetzt.
+                    {% elif thermostat_entities | length == 0 %}
+                      Ziel löste keine Thermostate auf.
+                    {% else %}
+                      Keine Thermostate gesetzt. Übersprungen: {{ override_skipped }}.
+                    {% endif %}
+            else:
+              - service: persistent_notification.create
+                data:
+                  notification_id: heizung_nachtmodus
+                  title: Heizung – Plan bestätigt
+                  message: >-
+                    Plan gespeichert: {{ plan_preset }} um {{ plan_time }}.
+                    Gilt für die nächste Nacht.
+
+      # 4. Night is already active (second schedule block, catch up before the
+      #    plan time, manual start): only re-apply the night preset. The plan
+      #    stays untouched.
+      - conditions:
+          - condition: template
+            value_template: "{{ reapply_night }}"
         sequence:
           - if:
               - condition: template
@@ -462,135 +623,17 @@ action:
                   preset_mode: "{{ night_preset }}"
                 target:
                   entity_id: "{{ night_entities }}"
-          - if:
-              - condition: template
-                value_template: "{{ is_manual_run }}"
-            then:
-              - service: persistent_notification.create
-                data:
-                  title: Heizung – Nachtmodus
-                  message: >-
-                    Manueller Lauf: {{ night_entities | length }} Thermostat(e)
-                    auf {{ night_preset }} erneut gesetzt.
-
-      # 3. Confirm the draft plan. If its time has already passed during this
-      #    night, apply it immediately.
-      - conditions:
-          - condition: template
-            value_template: "{{ run_confirm }}"
-        sequence:
-          - variables:
-              confirm_due: >-
-                {% set flag = states[night_active_helper] %}
-                {% if flag.state != 'on' or draft_time in ['', 'unknown', 'unavailable'] %}
-                  false
-                {% else %}
-                  {% set target = today_at(draft_time) %}
-                  {% set target = target if target > flag.last_changed else target + timedelta(days=1) %}
-                  {{ now() >= target }}
-                {% endif %}
-          - if:
-              - condition: template
-                value_template: >-
-                  {{ morning_presets | length > 0
-                     and (state_attr(active_preset_helper, 'options') or []) != morning_presets }}
-            then:
-              - service: input_select.set_options
-                target:
-                  entity_id: "{{ active_preset_helper }}"
-                data:
-                  options: "{{ morning_presets }}"
-          - if:
-              - condition: template
-                value_template: "{{ morning_presets | length > 0 }}"
-            then:
-              - service: input_select.select_option
-                target:
-                  entity_id: "{{ active_preset_helper }}"
-                data:
-                  option: "{{ draft_preset }}"
-          - if:
-              - condition: template
-                value_template: "{{ draft_time not in ['', 'unknown', 'unavailable', '00:00:00'] }}"
-            then:
-              - service: input_datetime.set_datetime
-                target:
-                  entity_id: "{{ active_time_helper }}"
-                data:
-                  time: "{{ draft_time }}"
-          - if:
-              - condition: template
-                value_template: "{{ confirm_due and draft_entities | length > 0 }}"
-            then:
-              - service: climate.set_preset_mode
-                data:
-                  preset_mode: "{{ draft_preset }}"
-                target:
-                  entity_id: "{{ draft_entities }}"
-              - service: input_boolean.turn_off
-                target:
-                  entity_id: "{{ night_active_helper }}"
           - service: persistent_notification.create
             data:
-              title: Heizung – Plan übernommen
+              notification_id: heizung_nachtmodus
+              title: Heizung – Nachtmodus
               message: >-
-                {{ draft_preset }} um {{ draft_time }}.
-                {{ 'Wird sofort angewendet.' if confirm_due else 'Gilt für den nächsten Morgen.' }}
-
-      # 4. Morning: apply the active plan.
-      - conditions:
-          - condition: template
-            value_template: "{{ run_morning }}"
-        sequence:
-          - variables:
-              active_preset: >-
-                {% set preset = states(active_preset_helper) %}
-                {% if preset not in morning_presets %}
-                  {% set preset = morning_presets[0] if morning_presets | length > 0 else 'none' %}
+                Nacht läuft bereits. {{ night_entities | length }} Thermostat(e)
+                erneut auf {{ night_preset }}. Plan unverändert:
+                {{ states(plan_preset_helper) }} um {{ states(plan_time_helper) }}.
+                {% if night_entities | length == 0 and thermostat_entities | length > 0 %}
+                  Übersprungen: {{ night_skipped }}.
+                {% elif thermostat_entities | length == 0 %}
+                  Ziel löste keine Thermostate auf.
                 {% endif %}
-                {{ preset }}
-              active_entities: >-
-                {% set preset = states(active_preset_helper) %}
-                {% if preset not in morning_presets %}
-                  {% set preset = morning_presets[0] if morning_presets | length > 0 else 'none' %}
-                {% endif %}
-                {% set ns = namespace(ids=[]) %}
-                {% for entity_id in thermostat_entities %}
-                  {% set state = states(entity_id) %}
-                  {% if state not in ['unavailable', 'unknown']
-                        and (switch_off_thermostats | bool or state != 'off')
-                        and preset in morning_presets
-                        and preset in (state_attr(entity_id, 'preset_modes') or []) %}
-                    {% set ns.ids = ns.ids + [entity_id] %}
-                  {% endif %}
-                {% endfor %}
-                {{ ns.ids }}
-          - if:
-              - condition: template
-                value_template: "{{ active_entities | length > 0 }}"
-            then:
-              - service: climate.set_preset_mode
-                data:
-                  preset_mode: "{{ active_preset }}"
-                target:
-                  entity_id: "{{ active_entities }}"
-          # The applied plan is the new baseline. This discards draft changes
-          # that were never confirmed.
-          - if:
-              - condition: template
-                value_template: "{{ morning_presets | length > 0 }}"
-            then:
-              - service: input_select.select_option
-                target:
-                  entity_id: "{{ morning_preset_helper }}"
-                data:
-                  option: "{{ active_preset }}"
-          - service: input_datetime.set_datetime
-            target:
-              entity_id: "{{ morning_time_helper }}"
-            data:
-              time: "{{ states(active_time_helper) }}"
-          - service: input_boolean.turn_off
-            target:
-              entity_id: "{{ night_active_helper }}"
     default: []
