@@ -34,7 +34,8 @@ das Nacht-Preset geschaltet werden.
 ## Override
 
 Ein bestätigter Morgen-Plan, der beim nächsten Nachtstart nicht durch den
-abgeleiteten Standard ersetzt wird.
+abgeleiteten Standard ersetzt wird. Beim Nachtende wird er auf alle geeigneten
+Thermostate angewendet (auch `away`) und danach verbraucht.
 
 ## Manueller Eingriff
 

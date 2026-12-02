@@ -293,8 +293,19 @@ variables:
       {% endif %}
     {% endfor %}
     {{ ns.ids }}
+  # Night is already running: only re-apply the night preset to thermostats that
+  # are still in it. A thermostat the user changed in the meantime keeps its
+  # preset until the morning.
+  reapply_entities: >-
+    {% set ns = namespace(ids=[]) %}
+    {% for entity_id in night_entities %}
+      {% if ((state_attr(entity_id, 'preset_mode') or '') | lower) == (night_preset | lower) %}
+        {% set ns.ids = ns.ids + [entity_id] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.ids }}
   # Human readable skip reasons for the notifications.
-  night_skipped: >-
+  night_skip_reasons: >-
     {% set ns = namespace(away=0, off=0, unavailable=0, preset=0) %}
     {% for entity_id in thermostat_entities %}
       {% set state = states(entity_id) %}
@@ -315,8 +326,8 @@ variables:
     {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
     {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Nacht-Preset'] %}{% endif %}
     {{ reasons | join(', ') }}
-  morning_skipped: >-
-    {% set ns = namespace(night=0, off=0, unavailable=0, preset=0) %}
+  morning_skip_reasons: >-
+    {% set ns = namespace(away=0, night=0, off=0, unavailable=0, preset=0) %}
     {% for entity_id in thermostat_entities %}
       {% set state = states(entity_id) %}
       {% set in_night_preset = ((state_attr(entity_id, 'preset_mode') or '') | lower) == (night_preset | lower) %}
@@ -324,6 +335,8 @@ variables:
         {% set ns.unavailable = ns.unavailable + 1 %}
       {% elif not (switch_off_thermostats | bool) and state == 'off' %}
         {% set ns.off = ns.off + 1 %}
+      {% elif ((state_attr(entity_id, 'preset_mode') or '') | lower) == 'away' %}
+        {% set ns.away = ns.away + 1 %}
       {% elif not in_night_preset %}
         {% set ns.night = ns.night + 1 %}
       {% elif plan_preset not in (state_attr(entity_id, 'preset_modes') or []) %}
@@ -331,12 +344,13 @@ variables:
       {% endif %}
     {% endfor %}
     {% set reasons = [] %}
+    {% if ns.away %}{% set reasons = reasons + [ns.away ~ ' away'] %}{% endif %}
     {% if ns.night %}{% set reasons = reasons + [ns.night ~ ' nicht im Nacht-Preset'] %}{% endif %}
     {% if ns.off %}{% set reasons = reasons + [ns.off ~ ' off'] %}{% endif %}
     {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
     {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Plan-Preset'] %}{% endif %}
     {{ reasons | join(', ') }}
-  override_skipped: >-
+  override_skip_reasons: >-
     {% set ns = namespace(off=0, unavailable=0, preset=0) %}
     {% for entity_id in thermostat_entities %}
       {% set state = states(entity_id) %}
@@ -358,10 +372,8 @@ variables:
   pre_night_preset: >-
     {% set ns = namespace(presets=[]) %}
     {% for entity_id in thermostat_entities %}
-      {% set preset = state_attr(entity_id, 'preset_mode') %}
-      {% if preset is not none %}
-        {% set ns.presets = ns.presets + [('none' if preset == night_preset else preset)] %}
-      {% endif %}
+      {% set preset = state_attr(entity_id, 'preset_mode') or 'none' %}
+      {% set ns.presets = ns.presets + [('none' if preset == night_preset else preset)] %}
     {% endfor %}
     {% set counts = namespace(best=none, best_count=0) %}
     {% for preset in ns.presets | unique %}
@@ -494,7 +506,7 @@ action:
                   Ziel löste keine Thermostate auf.
                 {% else %}
                   Keine Thermostate auf {{ night_preset }} gesetzt.
-                  Übersprungen: {{ night_skipped }}.
+                  Übersprungen: {{ night_skip_reasons }}.
                 {% endif %}
                 {% if is_state(override_helper, 'on') %}Bestätigter Plan bleibt erhalten.{% endif %}
 
@@ -505,17 +517,17 @@ action:
         sequence:
           - variables:
               used_override: "{{ is_state(override_helper, 'on') }}"
-              end_entities: "{{ override_entities if used_override else morning_entities }}"
-              end_skipped: "{{ override_skipped if used_override else morning_skipped }}"
+              end_target_entities: "{{ override_entities if used_override else morning_entities }}"
+              end_skip_reasons: "{{ override_skip_reasons if used_override else morning_skip_reasons }}"
           - if:
               - condition: template
-                value_template: "{{ end_entities | length > 0 }}"
+                value_template: "{{ end_target_entities | length > 0 }}"
             then:
               - service: climate.set_preset_mode
                 data:
                   preset_mode: "{{ plan_preset }}"
                 target:
-                  entity_id: "{{ end_entities }}"
+                  entity_id: "{{ end_target_entities }}"
           - service: input_boolean.turn_off
             target:
               entity_id: "{{ night_active_helper }}"
@@ -528,12 +540,12 @@ action:
               title: Heizung – Nachtmodus
               message: >-
                 Nacht beendet. Plan {{ plan_preset }} um {{ plan_time }} angewendet.
-                {% if end_entities | length > 0 %}
-                  {{ end_entities | length }} Thermostat(e) gesetzt.
+                {% if end_target_entities | length > 0 %}
+                  {{ end_target_entities | length }} Thermostat(e) gesetzt.
                 {% elif thermostat_entities | length == 0 %}
                   Ziel löste keine Thermostate auf.
                 {% else %}
-                  Keine Thermostate gesetzt. Übersprungen: {{ end_skipped }}.
+                  Keine Thermostate gesetzt. Übersprungen: {{ end_skip_reasons }}.
                 {% endif %}
                 {% if used_override %}Bestätigter Plan (Override).{% endif %}
 
@@ -596,7 +608,7 @@ action:
                     {% elif thermostat_entities | length == 0 %}
                       Ziel löste keine Thermostate auf.
                     {% else %}
-                      Keine Thermostate gesetzt. Übersprungen: {{ override_skipped }}.
+                      Keine Thermostate gesetzt. Übersprungen: {{ override_skip_reasons }}.
                     {% endif %}
             else:
               - service: persistent_notification.create
@@ -616,23 +628,23 @@ action:
         sequence:
           - if:
               - condition: template
-                value_template: "{{ night_entities | length > 0 }}"
+                value_template: "{{ reapply_entities | length > 0 }}"
             then:
               - service: climate.set_preset_mode
                 data:
                   preset_mode: "{{ night_preset }}"
                 target:
-                  entity_id: "{{ night_entities }}"
+                  entity_id: "{{ reapply_entities }}"
           - service: persistent_notification.create
             data:
               notification_id: heizung_nachtmodus
               title: Heizung – Nachtmodus
               message: >-
-                Nacht läuft bereits. {{ night_entities | length }} Thermostat(e)
+                Nacht läuft bereits. {{ reapply_entities | length }} Thermostat(e)
                 erneut auf {{ night_preset }}. Plan unverändert:
                 {{ states(plan_preset_helper) }} um {{ states(plan_time_helper) }}.
-                {% if night_entities | length == 0 and thermostat_entities | length > 0 %}
-                  Übersprungen: {{ night_skipped }}.
+                {% if reapply_entities | length == 0 and thermostat_entities | length > 0 %}
+                  Übersprungen: {{ morning_skip_reasons }}.
                 {% elif thermostat_entities | length == 0 %}
                   Ziel löste keine Thermostate auf.
                 {% endif %}

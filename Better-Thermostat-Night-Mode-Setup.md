@@ -164,6 +164,9 @@ cards:
 
 ## 4. Verhalten
 
+Das **Nachtfenster** beginnt mit dem Start des Schedules und endet mit der
+Morgen-Zeit.
+
 ### Nachtstart
 
 Ausgelöst durch den Schedule (`off → on`) oder einen manuellen Lauf bei
@@ -207,8 +210,8 @@ Catch-up mit überfälliger Zeit. Der Schedule-Ausgang beendet die Nacht nicht.
 
 Eine geänderte Morgen-Zeit wird **nicht** automatisch angewendet. Der
 Time-Trigger rendert bei einer Änderung zwar neu, würde aber erst am nächsten
-Tag feuern. Deshalb zeigt die Karte einen Warnhinweis, solange die Zeit in der
-Vergangenheit liegt und die Nacht läuft. Bestätigen wendet sie dann sofort an.
+Tag feuern. Deshalb zeigt die Karte einen Warnhinweis, solange die Morgen-Zeit
+für die laufende Nacht überschritten ist. Bestätigen wendet sie dann sofort an.
 
 ### Manueller Lauf
 
@@ -221,6 +224,12 @@ Vergangenheit liegt und die Nacht läuft. Bestätigen wendet sie dann sofort an.
 | `end_night` | Plan anwenden (Override-Regel) und Nacht beenden |
 | `confirm` | wie der Bestätigen-Button |
 
+Ein **manueller Eingriff** an einem Thermostat (Preset-Änderung, die nicht vom
+Nachtmodus stammt) beendet die Nachtkontrolle für dieses Thermostat bis zum
+Morgen: Beim erneuten Anwenden des Nacht-Presets werden nur Thermostate
+angefasst, die noch im Nacht-Preset stehen. Der Morgen-Apply fasst es ebenfalls
+nicht an (außer bei einem bestätigten Override).
+
 Wichtig: Nutze den **Ausführen-Button der ganzen Automatisierung**, nicht
 „Aktion ausführen“ an einer einzelnen Aktion. Letzteres führt nur diesen Schritt
 aus und kennt die Variablen der Automatisierung nicht.
@@ -228,7 +237,8 @@ aus und kennt die Variablen der Automatisierung nicht.
 ### Catch-up (HA-Start / Automation-Reload)
 
 - Nacht aktiv + Morgen-Zeit fällig → Nacht beenden (verpasste Zeit nachholen).
-- Nacht aktiv + nicht fällig → Nacht-Preset erneut anwenden.
+- Nacht aktiv + nicht fällig → Nacht-Preset erneut anwenden; manuell geänderte
+  Thermostate bleiben dabei unangetastet.
 - Nacht inaktiv → nichts. Ein Reload nach einem frühen Nachtende startet die
   Nacht nicht wieder. Dafür gibt es den Button „Nacht jetzt starten“.
 
@@ -247,7 +257,7 @@ aus und kennt die Variablen der Automatisierung nicht.
 | 9 | HA-Neustart 03:00 | Nacht-Preset erneut, Plan unverändert |
 | 10 | HA-Neustart 08:30, Zeit 08:00 | Nacht wird beendet, Plan angewendet |
 | 11 | HA-Neustart 08:30 nach frühem Nachtende | Kein Neustart der Nacht |
-| 12 | Schedule mit zwei Blöcken | Zweiter `on`-Trigger nur Nacht-Preset erneut |
+| 12 | Schedule mit zwei Blöcken | Zweiter `on`-Trigger nur Nacht-Preset erneut; manuelle Änderungen bleiben |
 
 ## 6. Migration vom alten Draft/Aktiv-Modell
 
