@@ -14,7 +14,7 @@ Nachtstart überschrieben zu werden, und wird beim Nachtende verbraucht.
 | Was | Wo in Home Assistant | Details |
 | --- | --- | --- |
 | `input_select`, `input_datetime`, `input_button`, `input_boolean` | **Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen** (oder per YAML) | Abschnitt 1 |
-| Template-Sensor `sensor.<morgen_plan>` | **Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen → Template → Template-Sensor** oder `configuration.yaml` unter `template:` | Abschnitt 3 |
+| Template-Sensor `sensor.<morgen_plan>` | **Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen → Template → Template-Sensor** (empfohlen für einfache Sensoren) oder `configuration.yaml` unter `template:`, wenn du Attribute brauchst | Abschnitt 3 |
 | Blueprint und Automation `automation.<nachtmodus>` | **Einstellungen → Automatisierungen & Szenen → Blueprints → Blueprint importieren**, danach **Automatisierung erstellen** | Abschnitt 2 |
 | Dashboard-Karte | Dashboard öffnen → **Bearbeiten** → **+ Karte hinzufügen** → **Manuell** | Abschnitt 3 |
 | `sensor.<aktueller_preset>` (optional) | Vorhandener Sensor aus deinem bisherigen Setup; sonst die Zeile aus der Karte entfernen | Abschnitt 3 |
@@ -125,19 +125,41 @@ Die Optionsliste des Morgen-Preset-Helfers wird beim Nachtstart automatisch mit
 
 ## 3. Dashboard
 
-Der Template-Sensor gehört in `configuration.yaml` unter `template:` (oder du
-legst ihn als Template-Helfer an). Existiert `template:` bereits, ergänze nur
-den Listeneintrag. Danach **Entwicklerwerkzeuge → YAML → Template-Entitäten**
-neu laden (oder Home Assistant neu starten).
+Der Morgen-Plan ist ein einfacher, state-basierter Template-Sensor. Dafür ist
+der **Template-Helper in der Oberfläche** der empfohlene Weg: kein YAML, kein
+Neustart, später jederzeit über die Helfer-Liste editierbar.
 
-Die Karte fügst du danach im Dashboard hinzu: Dashboard öffnen → **Bearbeiten**
-→ **+ Karte hinzufügen** → **Manuell** → YAML einfügen.
+Die YAML-Variante brauchst du nur, wenn du die zusätzlichen Attribute
+(`preset`, `zeit`, `nacht_aktiv`, `override`) verwenden willst. Attribute lassen
+sich im UI-Helper laut aktueller Home-Assistant-Dokumentation nicht anlegen.
+Für die Dashboard-Karte reicht der State; die Attribute sind optional.
 
-### Template-Sensor
+Die Karte fügst du in beiden Fällen danach im Dashboard hinzu: Dashboard öffnen
+→ **Bearbeiten** → **+ Karte hinzufügen** → **Manuell** → YAML einfügen.
 
-Ersetze die Platzhalter durch deine Entity-IDs. Der Sensor heißt im Beispiel
-`Morgen-Plan`, seine Entity-ID ist damit `sensor.morgen_plan`; im Rest der Doku
-steht dafür der Platzhalter `sensor.<morgen_plan>`.
+### Variante A: Template-Helper in der UI (empfohlen)
+
+1. **Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen**.
+2. **Template** wählen, dann **Template-Sensor**.
+3. **Name:** `Morgen-Plan` (daraus wird `sensor.morgen_plan`).
+4. **State template:**
+
+   ```jinja
+   {{ states('input_select.<morgen_preset>') }} um {{ states('input_datetime.<morgen_zeit>')[:5] }}
+   ```
+
+5. **Submit**. Der Sensor ist sofort verfügbar; kein Neustart nötig.
+
+Die Entity-ID steht anschließend in der Helfer-Liste. Trage sie in der Karte
+als `sensor.<morgen_plan>` ein.
+
+### Variante B: YAML (nur mit Attributen nötig)
+
+Wenn du `preset`, `zeit`, `nacht_aktiv` und `override` als Attribute brauchst,
+nimm die YAML-Variante. Sie gehört in `configuration.yaml` unter `template:`.
+Existiert `template:` bereits, ergänze nur den Listeneintrag. Danach
+**Entwicklerwerkzeuge → YAML → Template-Entitäten** neu laden (oder Home
+Assistant neu starten).
 
 ```yaml
 template:
@@ -154,6 +176,11 @@ template:
           nacht_aktiv: "{{ is_state('input_boolean.<nacht_aktiv>', 'on') }}"
           override: "{{ is_state('input_boolean.<plan_override>', 'on') }}"
 ```
+
+Hinweis: Das alte Format `sensor: - platform: template` wird nicht mehr
+unterstützt; Home Assistant zeigt dafür eine Reparatur an.
+
+Offizielle Doku: <https://www.home-assistant.io/integrations/template/>
 
 ### Karte
 
