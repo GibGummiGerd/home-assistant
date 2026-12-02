@@ -9,12 +9,27 @@ Es gibt keine getrennten Entwurfs- und Aktiv-Helfer mehr.
 Ein **Override** (bestätigter Plan) schützt den Plan davor, beim nächsten
 Nachtstart überschrieben zu werden, und wird beim Nachtende verbraucht.
 
+## Wo erstelle ich was?
+
+| Was | Wo in Home Assistant | Details |
+| --- | --- | --- |
+| `input_select`, `input_datetime`, `input_button`, `input_boolean` | **Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen** (oder per YAML) | Abschnitt 1 |
+| Template-Sensor `sensor.<morgen_plan>` | **Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen → Template → Template-Sensor** oder `configuration.yaml` unter `template:` | Abschnitt 3 |
+| Blueprint und Automation `automation.<nachtmodus>` | **Einstellungen → Automatisierungen & Szenen → Blueprints → Blueprint importieren**, danach **Automatisierung erstellen** | Abschnitt 2 |
+| Dashboard-Karte | Dashboard öffnen → **Bearbeiten** → **+ Karte hinzufügen** → **Manuell** | Abschnitt 3 |
+| `sensor.<aktueller_preset>` (optional) | Vorhandener Sensor aus deinem bisherigen Setup; sonst die Zeile aus der Karte entfernen | Abschnitt 3 |
+
+Empfohlene Reihenfolge: Helfer anlegen → Blueprint importieren und Automation
+erstellen → Template-Sensor anlegen → Dashboard-Karte hinzufügen.
+
 ## 1. Helfer
 
 Alle Helfer werden über die Blueprint-Inputs ausgewählt; im Blueprint selbst
-steht kein fester Helfername. Die spitzen Klammern unten sind **Platzhalter**
-für deine Entity-IDs. Ersetze sie in Karte, Template-Sensor und Konfiguration
-durch die IDs, die du tatsächlich angelegt hast.
+steht kein fester Helfername. Die `input_*`-Helfer legst du unter
+**Einstellungen → Geräte & Dienste → Helfer → + Helfer erstellen** an (oder per
+YAML). Die spitzen Klammern unten sind **Platzhalter** für deine Entity-IDs.
+Ersetze sie in Karte, Template-Sensor und Konfiguration durch die IDs, die du
+tatsächlich angelegt hast.
 
 | Platzhalter | Typ | Zweck |
 | --- | --- | --- |
@@ -23,7 +38,6 @@ durch die IDs, die du tatsächlich angelegt hast.
 | `input_button.<plan_bestaetigen>` | Button | Plan bestätigen (Override setzen) |
 | `input_boolean.<plan_override>` | Schalter (intern) | Plan ist bestätigt |
 | `input_boolean.<nacht_aktiv>` | Schalter (intern) | Nacht läuft |
-| `sensor.<aktueller_preset>` | Template-Sensor | Aktueller Modus (Anzeige) |
 
 Die beiden internen Schalter werden nur von der Automation geführt. Der
 Morgen-Plan wird direkt in den beiden sichtbaren Helfern bearbeitet.
@@ -32,9 +46,9 @@ Weitere Platzhalter in Karte, Sensor und Diagnose:
 
 | Platzhalter | Bedeutung |
 | --- | --- |
-| `sensor.<morgen_plan>` | dein Template-Sensor für die Plan-Anzeige |
-| `automation.<nachtmodus>` | deine Nachtmodus-Automation (für die Buttons) |
-| `script.<dein_preset_script>` | dein Script zum Setzen eines Presets |
+| `sensor.<morgen_plan>` | Template-Sensor für die Plan-Anzeige, den du in Abschnitt 3 anlegst |
+| `automation.<nachtmodus>` | Automation, die du in Abschnitt 2 aus der Blueprint erstellst |
+| `sensor.<aktueller_preset>` | **optional:** vorhandener Sensor für den aktuellen Modus; sonst Zeile aus der Karte entfernen |
 
 ### Alternativ per YAML
 
@@ -76,6 +90,17 @@ input_boolean:
 
 ## 2. Blueprint einrichten
 
+Blueprint importieren: **Einstellungen → Automatisierungen & Szenen →
+Blueprints → Blueprint importieren**. Nutze den Raw-Link der Datei
+`https://raw.githubusercontent.com/GibGummiGerd/home-assistant/main/Better-Thermostat-Night-Mode-Improved.yaml`
+oder wähle die heruntergeladene Datei aus. Alternativ kopierst du die Datei nach
+`config/blueprints/automation/` und startest Home Assistant neu. Danach
+**Automatisierung erstellen** wählen und die folgenden Inputs ausfüllen.
+
+Die fertige Automation bekommt eine Entity-ID wie
+`automation.heizung_nachtmodus`. Trage genau diese ID in der Dashboard-Karte
+als `automation.<nachtmodus>` ein.
+
 - **Schedule helper**: dein Nacht-Schedule.
 - **Thermostats**: Entitäten, Geräte, Bereiche, Etagen oder ein **Label**. Für
   dein Setup: „Label“ wählen und dieselbe Gruppe wie in deinem Script/Sensor
@@ -99,6 +124,14 @@ Die Optionsliste des Morgen-Preset-Helfers wird beim Nachtstart automatisch mit
 **Presets for the morning plan** synchronisiert.
 
 ## 3. Dashboard
+
+Der Template-Sensor gehört in `configuration.yaml` unter `template:` (oder du
+legst ihn als Template-Helfer an). Existiert `template:` bereits, ergänze nur
+den Listeneintrag. Danach **Entwicklerwerkzeuge → YAML → Template-Entitäten**
+neu laden (oder Home Assistant neu starten).
+
+Die Karte fügst du danach im Dashboard hinzu: Dashboard öffnen → **Bearbeiten**
+→ **+ Karte hinzufügen** → **Manuell** → YAML einfügen.
 
 ### Template-Sensor
 
@@ -310,10 +343,10 @@ zweiten Helfer mehr, die morgens etwas anderes anwenden könnten.
 
 ## 7. Testen und Diagnose
 
-- **Nacht-Preset direkt testen:** Rufe dein Script zum Setzen des Presets
-  (z. B. `script.<dein_preset_script>`) mit `preset: sleep` auf. Wenn die
-  Thermostate dann auf `sleep` gehen, ist das Preset verfügbar und die
-  Label-Gruppe stimmt.
+- **Nacht-Preset direkt testen:** **Entwicklerwerkzeuge → Aktionen →
+  `climate.set_preset_mode`**, Ziel = deine Thermostate, `preset_mode: sleep`.
+  Wenn die Thermostate dann auf `sleep` gehen, ist das Preset verfügbar und die
+  Label-Gruppe stimmt. Alternativ kannst du dein eigenes Script aufrufen.
 - **Trace:** Einstellungen → Automatisierungen → deine Automatisierung →
   Traces. Unter „Changed variables“ siehst du `thermostat_entities`,
   `night_entities`, `morning_entities` und `override_entities`.
