@@ -294,12 +294,14 @@ variables:
     {% endfor %}
     {{ ns.ids }}
   # Night is already running: only re-apply the night preset to thermostats that
-  # are still in it. A thermostat the user changed in the meantime keeps its
-  # preset until the morning.
+  # are still in it (or whose preset is not known yet after a restart). A
+  # thermostat the user changed in the meantime keeps its preset until the
+  # morning.
   reapply_entities: >-
     {% set ns = namespace(ids=[]) %}
     {% for entity_id in night_entities %}
-      {% if ((state_attr(entity_id, 'preset_mode') or '') | lower) == (night_preset | lower) %}
+      {% set current = (state_attr(entity_id, 'preset_mode') or '') | lower %}
+      {% if current == (night_preset | lower) or current in ['', 'unknown', 'unavailable'] %}
         {% set ns.ids = ns.ids + [entity_id] %}
       {% endif %}
     {% endfor %}
@@ -335,7 +337,8 @@ variables:
         {% set ns.unavailable = ns.unavailable + 1 %}
       {% elif not (switch_off_thermostats | bool) and state == 'off' %}
         {% set ns.off = ns.off + 1 %}
-      {% elif ((state_attr(entity_id, 'preset_mode') or '') | lower) == 'away' %}
+      {% elif ((state_attr(entity_id, 'preset_mode') or '') | lower) == 'away'
+            and not (switch_away_thermostats | bool) %}
         {% set ns.away = ns.away + 1 %}
       {% elif not in_night_preset %}
         {% set ns.night = ns.night + 1 %}
@@ -349,6 +352,30 @@ variables:
     {% if ns.off %}{% set reasons = reasons + [ns.off ~ ' off'] %}{% endif %}
     {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
     {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Plan-Preset'] %}{% endif %}
+    {{ reasons | join(', ') }}
+  reapply_skip_reasons: >-
+    {% set ns = namespace(away=0, changed=0, off=0, unavailable=0, preset=0) %}
+    {% for entity_id in thermostat_entities %}
+      {% set state = states(entity_id) %}
+      {% set current = (state_attr(entity_id, 'preset_mode') or '') | lower %}
+      {% if state in ['unavailable', 'unknown'] %}
+        {% set ns.unavailable = ns.unavailable + 1 %}
+      {% elif not (switch_off_thermostats | bool) and state == 'off' %}
+        {% set ns.off = ns.off + 1 %}
+      {% elif current == 'away' and not (switch_away_thermostats | bool) %}
+        {% set ns.away = ns.away + 1 %}
+      {% elif current not in [(night_preset | lower), '', 'unknown', 'unavailable'] %}
+        {% set ns.changed = ns.changed + 1 %}
+      {% elif night_preset not in (state_attr(entity_id, 'preset_modes') or []) %}
+        {% set ns.preset = ns.preset + 1 %}
+      {% endif %}
+    {% endfor %}
+    {% set reasons = [] %}
+    {% if ns.away %}{% set reasons = reasons + [ns.away ~ ' away'] %}{% endif %}
+    {% if ns.changed %}{% set reasons = reasons + [ns.changed ~ ' seit dem Nachtstart geändert'] %}{% endif %}
+    {% if ns.off %}{% set reasons = reasons + [ns.off ~ ' off'] %}{% endif %}
+    {% if ns.unavailable %}{% set reasons = reasons + [ns.unavailable ~ ' unavailable'] %}{% endif %}
+    {% if ns.preset %}{% set reasons = reasons + [ns.preset ~ ' ohne Nacht-Preset'] %}{% endif %}
     {{ reasons | join(', ') }}
   override_skip_reasons: >-
     {% set ns = namespace(off=0, unavailable=0, preset=0) %}
@@ -644,7 +671,7 @@ action:
                 erneut auf {{ night_preset }}. Plan unverändert:
                 {{ states(plan_preset_helper) }} um {{ states(plan_time_helper) }}.
                 {% if reapply_entities | length == 0 and thermostat_entities | length > 0 %}
-                  Übersprungen: {{ morning_skip_reasons }}.
+                  Übersprungen: {{ reapply_skip_reasons }}.
                 {% elif thermostat_entities | length == 0 %}
                   Ziel löste keine Thermostate auf.
                 {% endif %}
